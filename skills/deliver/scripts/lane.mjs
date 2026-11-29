@@ -14,12 +14,13 @@
 // It never lowers a lane.
 // Writes evidence/lane.md. Exit 1 when the floor is critical and the ticket's lane (STATE.md's "Risk lane:", else
 // BRIEF.md's "Lane:") is lower, when no path could be read, or when a brief path cannot be placed; else 0.
+// Exit 2, writing nothing, when the folder has no STATE.md.
 import { writeFileSync, mkdirSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { ticket, definitionOf, laneFacts, laneRank } from './ticket.mjs';
+import { join } from 'node:path';
+import { ticket, ticketDir, definitionOf, laneFacts, laneRank } from './ticket.mjs';
 
 const args = process.argv.slice(2);
-const dir = resolve(args[0] || '.');
+const dir = ticketDir(args[0], 'lane');
 const fromBrief = args.includes('--paths');
 const def = definitionOf(args);
 const T = ticket(dir);

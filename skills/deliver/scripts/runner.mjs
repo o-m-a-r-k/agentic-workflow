@@ -34,7 +34,6 @@ export function runner(dir, file, name) {
     return left;
   };
   const stop = () => {
-    if (!existsSync(join(dir, 'STATE.md'))) { console.error(`${name}: ${dir} is not a ticket folder`); process.exit(2); }
     const run = record();
     if (!same(run)) { console.log(clearLeftover() ? `${name}: ended the command a killed run left` : `${name}: no run in progress for this ticket`); process.exit(0); }
     process.kill(run.pid, 'SIGTERM');

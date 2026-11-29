@@ -7,12 +7,13 @@
 // A capture is its name, <state>@<sha>: "previous" moves only when a different sha arrives for the state; the same
 // capture read again (re-run, re-touched or rewritten) updates the latest count and nothing else. Writes evidence/words.md and prints a
 // line per state, marking those whose count grew since the previous capture: growth is a signal for a person, never a
-// failure. Exit 0 when it read at least one file, 1 when it found none.
+// failure. Exit 0 when it read at least one file, 1 when it found none,
+// 2, writing nothing, when the folder has no STATE.md.
 import { existsSync, readdirSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { read } from './ticket.mjs';
+import { join } from 'node:path';
+import { read, ticketDir } from './ticket.mjs';
 
-const dir = resolve(process.argv[2] || '.');
+const dir = ticketDir(process.argv[2], 'words');
 const ev = join(dir, 'evidence'), screens = join(ev, 'screens');
 const newest = {};
 for (const f of existsSync(screens) ? readdirSync(screens) : []) {

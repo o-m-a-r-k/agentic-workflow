@@ -28,12 +28,11 @@
 // (each repo's tree and the base its change was measured from). Exit 0 when every row holds, else 1.
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
+import { ticket, ticketDir, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
 
 const args = process.argv.slice(2);
-const dir = resolve(args[0] || '.');
+const dir = ticketDir(args[0], 'ready');
 const def = definitionOf(args);
-if (!existsSync(join(dir, 'STATE.md'))) { console.error(`ready: ${dir} is not a ticket folder`); process.exit(2); }
 const T = ticket(dir), R = proofRules(T, def), W = Object.fromEntries(T.repos.map((w) => [w.name, w]));
 const critical = T.lane === 'critical';
 const rows = [];

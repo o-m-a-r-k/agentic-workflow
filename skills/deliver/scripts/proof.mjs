@@ -17,13 +17,13 @@ import { existsSync, appendFileSync, mkdirSync, copyFileSync, rmSync } from 'nod
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { ticket, vals, spawnArgs, definitionOf, testFiles, matches, namesBetween, git as gitOut } from './ticket.mjs';
+import { ticket, ticketDir, vals, spawnArgs, definitionOf, testFiles, matches, namesBetween, git as gitOut } from './ticket.mjs';
 
 const args = process.argv.slice(2);
 const cut = args.indexOf('--');
 const opts = cut < 0 ? args : args.slice(0, cut);
 const command = cut < 0 ? [] : args.slice(cut + 1);
-const dir = resolve(opts[0] || '.');
+const dir = ticketDir(opts[0], 'proof');
 const name = vals(opts, '--in')[0];
 const tests = vals(opts, '--test')[0]?.split(',') || [];
 const base = opts.includes('--base');

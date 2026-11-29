@@ -20,11 +20,11 @@
 // Exit 0 when every due check passes, and at least one is due.
 import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, definitionOf, proofRules, read, field, matches, trivial, spawnArgs, split, allowed, due, dueKind, specOf, normPath } from './ticket.mjs';
+import { ticket, ticketDir, definitionOf, proofRules, read, field, matches, trivial, spawnArgs, split, allowed, due, dueKind, specOf, normPath } from './ticket.mjs';
 import { runner } from './runner.mjs';
 
 const args = process.argv.slice(2);
-const dir = resolve(args[0] || '.');
+const dir = ticketDir(args[0], 'checks');
 const R0 = runner(dir, 'checks.run', 'checks');
 if (args.includes('--stop')) R0.stop();
 const after = args.includes('--after');
@@ -32,7 +32,6 @@ const def = definitionOf(args);
 const allow = def.list('checks_allow') || [], nothingRan = def.list('nothing_ran') || [];
 
 const T = ticket(dir);
-if (!existsSync(join(dir, 'STATE.md'))) { console.error(`checks: ${dir} is not a ticket folder`); process.exit(2); }
 if (T.checksError) { console.error(`checks: CHECKS.json: ${T.checksError}`); process.exit(1); }
 const R = proofRules(T, def);
 const W = Object.fromEntries(T.repos.map((w) => [w.name, w]));

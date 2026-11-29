@@ -136,6 +136,14 @@ const within = (dir, p) => { for (let d = dir; ; d = dirname(d)) { const q = res
 export const LANES = ['direct', 'standard', 'critical'];
 export const laneRank = (l) => LANES.indexOf(String(l || '').toLowerCase().split(/[\s(]/)[0]);
 
+// The ticket folder a script is given: its first argument, else the current folder. A folder with no STATE.md is
+// refused before anything is written, so a missing or misplaced argument leaves nothing behind.
+export function ticketDir(arg, name) {
+  const dir = resolve(arg || '.');
+  if (!existsSync(join(dir, 'STATE.md'))) { console.error(`${name}: ${dir} is not a ticket folder; the first argument is the ticket folder`); process.exit(2); }
+  return dir;
+}
+
 // Everything a script reads from a ticket folder. A `Worktree <repo>: <path>` line is a worktree the change is
 // delivered from; a `Lane <name>: <path>` line is a build lane's extra worktree, where proof may run, never delivered.
 export function ticket(dir) {

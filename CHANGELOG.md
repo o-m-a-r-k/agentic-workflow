@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.5
+
+From a session that blamed `lane` for writing relative to the current folder. It writes where its first argument points: given a path relative to the wrong folder (or none, or a flag in its place), `lane` wrote `evidence/lane.md` into a folder that is no ticket, as two tickets' `<ticket>/<ticket>/evidence/lane.md` show. `words` would do the same.
+
+- **Every script that writes takes its ticket folder through one check** (`ticketDir` in `ticket.mjs`): a folder with no `STATE.md` is refused with exit 2 before anything is written, the message saying the first argument is the ticket folder. `lane` and `words` refused nothing before, and `proof` only by failing later; the copies of the check in `checks`, `gate`, `ready` and the runner are gone.
+
 ## 0.17.4
 
 From a confirmer that re-ran two checks by hand because `checks` reported them standing after only test files changed. Across six tickets, 45 of 134 kept passes had been kept across edits to the change's own tests.

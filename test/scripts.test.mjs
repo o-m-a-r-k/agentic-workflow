@@ -2,7 +2,7 @@
 // Each test builds a small invented project (a library app) in a temporary folder.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync, utimesSync } from 'node:fs';
+import { mkdtempSync, readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync, utimesSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -496,6 +496,22 @@ test('a test edit in another repository leaves a command\'s pass standing', () =
   const row = (n) => (f.R().stdout.match(new RegExp(`^\\| ${n} \\| (.*) \\|$`, 'm')) || [])[1];
   assert.doesNotMatch(row('checks'), /no longer stand/);
   f.done();
+});
+
+test('every script that writes refuses a folder with no STATE.md and writes nothing there, a flag in the folder\'s place included', () => {
+  const f = ticket();
+  const away = mkdtempSync(join(tmpdir(), 'aw-away-'));
+  const names = ['lane', 'proof', 'words', 'checks', 'gate', 'ready'];
+  try {
+    for (const name of names) {
+      for (const first of [away, '--definition']) {
+        const r = spawnSync(process.execPath, [join(scripts, `${name}.mjs`), first, '--definition', f.def, ...(name === 'proof' ? ['--in', 'catalog', '--', 'true'] : [])], { cwd: away, env, encoding: 'utf8' });
+        assert.equal(r.status, 2, `${name} ${first}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stderr, /is not a ticket folder/, `${name} ${first}`);
+      }
+    }
+    assert.deepEqual(readdirSync(away), [], 'nothing was written in or under the folder');
+  } finally { rmSync(away, { recursive: true, force: true }); f.done(); }
 });
 
 test('checks --stop ends its own ticket\'s run and the command it started; a stopped run writes nothing and a ticket has one run', async () => {

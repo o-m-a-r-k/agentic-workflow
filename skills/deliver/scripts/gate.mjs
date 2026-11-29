@@ -27,16 +27,15 @@
 // gateCheck, which ready.mjs shares); 1 otherwise.
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, definitionOf, read, matches, spawnArgs, testFiles, addedLines, gatePlan, gateCheck, shortTrees } from './ticket.mjs';
+import { ticket, ticketDir, definitionOf, read, matches, spawnArgs, testFiles, addedLines, gatePlan, gateCheck, shortTrees } from './ticket.mjs';
 import { runner } from './runner.mjs';
 
 const args = process.argv.slice(2);
-const dir = resolve(args[0] || '.');
+const dir = ticketDir(args[0], 'gate');
 const R0 = runner(dir, 'gate.run', 'gate');
 if (args.includes('--stop')) R0.stop();
 const check = args.includes('--check');
 const def = definitionOf(args);
-if (!existsSync(join(dir, 'STATE.md'))) { console.error(`gate: ${dir} is not a ticket folder`); process.exit(2); }
 const T = ticket(dir);
 const P = gatePlan(T, def);
 const { W, entries, counted, trees } = P;
