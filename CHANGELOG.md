@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.19.1
+
+From the person's side of 0.19.0: running a train meant writing a train name and `STATE.md` lines by hand, and nothing checked the name. The scripts ignored it, so two trains could take the same ticket, and a ticket could name a train that did not exist.
+
+- **One sentence starts a train.** "Deliver A, B and C as a release train": the session creates the train's folder (`train-<n>`, the first that `mkdir` creates, so unique by construction) and its integration branch, takes each ticket with `Target` pointing at that folder, merges each as it reports ready for train, runs the heavy checks once and delivers once. "Join train <folder>" adds a ticket already running.
+- **A train is its folder.** `Target: train <folder>`; `ready` has a `train` row that asks the folder to exist and list the ticket on its `Train:` line, and the train's `members` row refuses a member whose `Target` names another train.
+- README: how to run a release train, both ways.
+- A ticket started under 0.19.0 with `Target: train <name>` or `release train (…)` now fails `ready`'s `train` row until its `Target` names the train's folder and that folder lists it.
+
 ## 0.19.0
 
 From tickets bound for a release train: each was to build on its own branch with targeted tests only and report "ready for train", and one integration branch was to run the heavy suites once. `ready` still asked every gate entry and every check, heavy ones included, and an approval, so workers ran container suites, stack rebuilds and the gate on every fix round. One train ticket ran six heavy suite runs and rebuilt its walkthrough stack three times (once per round), and its `ready` still failed on the approval.

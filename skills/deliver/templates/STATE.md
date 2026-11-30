@@ -10,7 +10,7 @@ Screen: none | touched | shaped
 Hotfix: yes | no
 Outcome: <what is true for the users once delivered>
 Ground: <the screens, endpoints, messages or files the ticket names; never code>
-Target: <delivery target>, delivered status <status> | train <name>
+Target: <delivery target>, delivered status <status> | train <the train's folder, relative to this one>
 Train: none | <member ticket folders, comma separated: only in a train's own folder>
 Started: <ISO time>
 Profile: <name> | none

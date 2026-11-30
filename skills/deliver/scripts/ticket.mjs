@@ -179,8 +179,10 @@ export function ticket(dir) {
     id: field(state, 'Ticket') || basename(dir),
     // A ticket whose Target is a train is built and checked on its own branch with its heavy runs deferred; a train's
     // own folder names its member tickets' folders on its "Train:" line and runs what they deferred, once.
-    members: /^(none\b|<|$)/i.test(field(state, 'Train')) ? [] : field(state, 'Train').split(',').map((x) => x.trim()).filter(Boolean).map((x) => resolve(dir, x)),
+    members: /^(none\b|<|$)/i.test(field(state, 'Train')) ? [] : field(state, 'Train').split(',').map((x) => x.replace(/`/g, '').trim()).filter(Boolean).map((x) => resolve(dir, x)),
     get train() { return !this.members.length && /^(release\s+)?train\b/i.test(field(state, 'Target')); },
+    // The train a ticket is bound for is a folder, unique on disk: "Target: train <folder>", relative to this folder.
+    get trainDir() { const m = field(state, 'Target').match(/^(?:release\s+)?train\s+([^\s,;(]+)/i); return this.train && m ? real(resolve(dir, m[1].replace(/`/g, ''))) : ''; },
     deliveries: fields(state, 'Delivered').map((v) => ({ time: v.split(/\s/)[0], where: v.split(/\s/).slice(1).join(' ') })).filter((d) => d.time),
     accepted: field(state, 'Accepted').split(/\s/)[0],
     rejections: bullets(section(state, 'Rejections')).map((l) => { const m = l.match(/^(missed purpose|defect|new wish)\s*:\s*(.*)$/i); return m ? { class: m[1].toLowerCase(), text: m[2] } : { class: '', text: l }; }),
@@ -201,6 +203,9 @@ export function ticket(dir) {
 }
 
 // The member tickets a train's folder names, each with the files its branch changed from its base to its HEAD.
+export const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+// What a train folder's "Train:" line lists, as real paths.
+export const trainList = (trainDir) => { const v = field(read(join(trainDir, 'STATE.md')), 'Train'); return /^(none\b|<|$)/i.test(v) ? [] : v.split(',').map((x) => x.replace(/`/g, '').trim()).filter(Boolean).map((x) => real(resolve(trainDir, x))); };
 export const membersOf = (T) => T.members.map((d) => { const M = ticket(d); return { dir: d, id: M.id, M, changes: Object.fromEntries(M.repos.map((w) => [w.name, (w.base && namesBetween(w.path, w.base, w.head)) || []])) }; });
 
 // A check is due "before delivery", or "after <step>"; --after runs the second kind too. Its spec decides its result.

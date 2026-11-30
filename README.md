@@ -42,7 +42,7 @@ flowchart TD
   R -- "wrong answer" --> B
   B -. "before a second fix round" .-> Rc["Reconsider the approach"]
   V --> Rd["ready: every proof stands at this tree"]
-  Rd -- "bound for a train" --> Tr["ready for train: heavy runs deferred; the train runs them once and sends each failure to its owner"]
+  Rd -- "on a release train" --> Tr["ready for train: heavy runs deferred; the train runs them once, sends each failure to its owner, delivers once"]
   R --> Rd
   Rd --> Dl["Deliver, handoff"]
   Dl --> A["Audit (critical, deployed)"]
@@ -76,7 +76,36 @@ Claude Code sets each worker's effort from version 2.1.292, and reads `AGENTS.md
 Five skills: `deliver`; `onboard`; `design`, which shaping, building and reading follow for anything people see; `test`, so every test earns its place; and `triage`, which says how found items are reported and judged.
 
 1. **Onboard a project once:** ask for the `onboard` skill. An agent describes how your project delivers, from its repos, CI and your words, then proves the description by walking a practice ticket through every safe step, and shows you what it found, what it proved and what proving a change costs. Run it again at any time. It writes only what you confirm.
-2. **Deliver:** ask for the `deliver` skill with one or more tickets and their type, for example "deliver EX-41 and EX-42, both bugs".
+2. **Deliver:** ask for the `deliver` skill with one or more tickets and their type, for example "deliver EX-41 and EX-42, both bugs". Each ticket runs every check before it is delivered.
+3. **Deliver several as a release train** when their heavy checks (container suites, browser suites, a running stack) should run once for all of them, not once per ticket and per fix round.
+
+### Release trains
+
+**From one session (the usual way).** Ask in one sentence:
+
+> Deliver EX-41, EX-42 and EX-43 as a release train.
+
+The session names the train itself (a folder `train-<n>` that did not exist, with its own integration branch), starts each ticket with targeted checks only, merges each one as it reports `ready for train`, runs the full gate and every deferred heavy check once on the train, sends each failure back to the ticket that owns it, and delivers the train once. You type no train name and no `STATE.md` line.
+
+**Adding a ticket that is already running.** In that ticket's session:
+
+> Join train ../train-3.
+
+(The path is read from the ticket's own folder.)
+
+The session adds the ticket to that train's `Train:` line and binds the ticket to it. From then on its heavy checks wait for the train.
+
+What the session writes, for reference:
+
+```
+# the train's STATE.md
+Train: ../EX-41, ../EX-42, ../EX-43
+
+# each member's STATE.md
+Target: train ../train-3
+```
+
+`ready` checks both sides: a ticket's train folder must exist and list it, and the train accepts only members whose `Target` names it. A ticket is therefore in one train, and never in one that does not exist. A ticket that is not on a train runs every heavy check before delivery, as before.
 
 ## Where things live
 

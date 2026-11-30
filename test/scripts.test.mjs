@@ -853,7 +853,7 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   const head = commit(f.cat.path, 'the change');
   edit(join(f.w.path, 'src/pages/loan.tsx'), 'null', '1');
   const whead = commit(f.w.path, 'the page');
-  const member = (more = '') => { f.state(`Target: train T1\nScreen: touched${more}`, 'critical'); edit(join(f.t, 'STATE.md'), 'Screen: none\n', ''); };
+  const member = (more = '') => { f.state(`Target: train ../T1\nScreen: touched${more}`, 'critical'); edit(join(f.t, 'STATE.md'), 'Screen: none\n', ''); };
   member();
   f.brief('critical', ['catalog/src/loans/renew.ts', 'web/src/pages/loan.tsx']);
   edit(join(f.t, 'BRIEF.md'), 'Undo: yes', 'Undo: no');
@@ -877,7 +877,14 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   write(f.ev('verify-1.md'), `Boundary: loans\nCommit: catalog@${head} web@${whead2}\nVerdict: clean\n`);
   assert.equal(f.G().status, 0);
   assert.equal(f.C().status, 0, 'the light oracle runs again on the fix; the heavy check stays deferred');
+  const tr = join(f.root, 'T1');
   let r = f.R();
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /^\| train \| fail: .*T1 is not a train folder \(no STATE\.md\) \|$/m, 'a train that does not exist is caught');
+  write(join(tr, 'STATE.md'), 'Ticket: T1\nTrain: ../OTHER-9\n');
+  assert.match(f.R().stdout, /^\| train \| fail: .*T1's Train: line does not list this ticket \|$/m);
+  write(join(tr, 'STATE.md'), 'Ticket: T1\nTrain: ../EX-1\n');
+  r = f.R();
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^ready: ready for train$/m);
   assert.match(r.stdout, /^\| checks \| ok \(1 due, 1 heavy deferred to the train\) \|$/m);
@@ -889,10 +896,9 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   assert.equal(rj.train, true);
   assert.equal(rj.heads.web, whead2);
   // the train: one integration branch that merges the member's, its own folder naming the member
-  const tr = join(f.root, 'T1');
   const wt = (repo) => { const p = join(tr, repo.name); git(repo.path, 'worktree', 'add', '-q', '-b', 'train/T1', p, 'main'); git(p, 'merge', '-q', '--no-ff', 'fix/EX-1', '-m', 'merge EX-1'); return p; };
   const tc = wt({ name: 'catalog', path: f.cat.path }), tw = wt({ name: 'web', path: f.w.path });
-  write(join(tr, 'STATE.md'), ['# State: T1', 'Ticket: T1', 'Risk lane: critical', 'Screen: none', 'Target: train T1, delivered status done', 'Train: ../EX-1', `Worktree catalog: catalog on train/T1, from main at ${f.cat.sha}`, `Worktree web: web on train/T1, from main at ${f.w.sha}`, ''].join('\n'));
+  write(join(tr, 'STATE.md'), ['# State: T1', 'Ticket: T1', 'Risk lane: critical', 'Screen: none', 'Target: main, delivered status done', 'Train: ../EX-1', `Worktree catalog: catalog on train/T1, from main at ${f.cat.sha}`, `Worktree web: web on train/T1, from main at ${f.w.sha}`, ''].join('\n'));
   write(join(tr, 'fail-web-all'), '');
   const TG = () => run('gate', tr, '--definition', f.def), TC = () => run('checks', tr, '--definition', f.def), TR = () => run('ready', tr, '--definition', f.def);
   g = TG();
@@ -915,6 +921,10 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   assert.equal(r.status, 0, r.stdout);
   assert.match(r.stdout, /^\| members \| ok \(EX-1\) \|$/m);
   assert.match(r.stdout, /^\| checks \| ok \(1 due\) \|$/m);
+  // a member whose Target names another train is not this train's
+  edit(join(f.t, 'STATE.md'), 'Target: train ../T1', 'Target: train ../T2');
+  assert.match(TR().stdout, /^\| members \| fail: EX-1: its Target names .*T2, not this train/m);
+  edit(join(f.t, 'STATE.md'), 'Target: train ../T2', 'Target: train ../T1');
   // a commit the train makes itself needs a verification of its own
   edit(join(tc, 'docs/readme.md'), 'library', 'library app');
   const own = commit(tc, 'a train fix');

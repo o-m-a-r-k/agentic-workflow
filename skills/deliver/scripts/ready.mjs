@@ -25,17 +25,18 @@
 //   conform   the same, for the highest-numbered evidence/conform-<n>.md (the design-conformance review)
 //   approval  with "Undo: no" in BRIEF.md or at the top of a verify file: STATE.md's "Approval:" starts "given"
 //   questions with QUESTIONS.md: STATE.md's "Question sheet: <12 hex>" is the first 12 hex of its sha256
-// Bound for a train (STATE.md "Target: train …"): the heavy gate entries and heavy checks, a read or conformance review
+// Bound for a train (STATE.md "Target: train <the train's folder>"): a "train" row asks that folder to exist and list
+// this ticket on its "Train:" line, so a ticket is in one train and the train is real. the heavy gate entries and heavy checks, a read or conformance review
 // whose screen files changed since it passed, and an approval not yet given stand as deferred, listed under
 // "Deferred to the train"; a pass prints "ready: ready for train" and ready.json records the heads and what was deferred.
 // A train's own folder ("Train: <member folders>"): the verify row becomes "members" (each member's ready.json says
 // ready for train, at the heads its branch still has, contained in this folder's worktrees, and a member whose change
-// cannot be undone has its approval given); the checks row also asks each member's heavy checks as "<member>:<id>".
+// cannot be undone has its approval given, and its Target names this folder); the checks row also asks each member's heavy checks as "<member>:<id>".
 // Writes evidence/ready.md (its History line counts the runs and the failed ones) and, on a pass, evidence/ready.json
 // (each repo's tree and the base its change was measured from). Exit 0 when every row holds, else 1.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, membersOf, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
+import { ticket, membersOf, trainList, real, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
 
 const args = process.argv.slice(2);
 const dir = ticketDir(args[0], 'ready');
@@ -49,6 +50,12 @@ const top = (rx) => T.names.filter((f) => rx.test(f)).sort((a, b) => +a.match(rx
 const verdictOf = (t) => field(t, 'Verdict').replace(/[*_`.]/g, '').trim().toLowerCase().split(/[\s:,;]/)[0] || '';
 const commitsOf = (t) => fields(t, 'Commit').flatMap((v) => [...v.matchAll(/([\w.-]+)@([0-9a-f]{7,40})/g)].map((m) => ({ repo: m[1], sha: m[2] })));
 const touched = T.repos.filter((w) => w.tree !== w.baseTree).map((w) => w.name);
+
+// the train a bound ticket names: its folder exists and lists this ticket, so a ticket belongs to exactly one train
+if (T.train) {
+  const td = T.trainDir;
+  row('train', !td ? fail('Target names no train folder: write "Target: train <the train\'s folder>"') : !existsSync(join(td, 'STATE.md')) ? fail(`${td} is not a train folder (no STATE.md)`) : !trainList(td).includes(real(dir)) ? fail(`${td}'s Train: line does not list this ticket`) : `ok (${td})`);
+}
 
 // gate and base
 const g = gateCheck(T, def);
@@ -83,6 +90,7 @@ const standsAll = (t) => {
     const bad = members.flatMap((m) => {
       let rj = null;
       try { rj = JSON.parse(read(join(m.dir, 'evidence', 'ready.json'))); } catch {}
+      if (m.M.trainDir !== real(dir)) return [`${m.id}: its Target names ${m.M.trainDir || 'no train folder'}, not this train`];
       if (!rj?.train) return [`${m.id}: no ready for train (evidence/ready.json)`];
       const gone = Object.keys(rj.heads || {}).filter((r) => !m.M.repos.some((w) => w.name === r));
       if (gone.length) return [`${m.id}: no worktree for ${gone.join(', ')} to compare its heads with`];
