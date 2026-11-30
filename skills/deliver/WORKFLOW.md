@@ -34,7 +34,7 @@ The goal: a ticket goes in, and the outcome it exists for comes true for its use
 | 5 | Build | judgement | ✓ | ✓ | ✓ |
 | 6 | Gate | the `gate` script, run by the builder | ✓ | ✓ | ✓ with `checks` |
 | 7 | Verify | judgement, fresh | ✓ | ✓ | one per boundary touched; one for what made it critical where none is |
-| 8 | Read | the project's captures, `words`, a fresh reader | any visible change, on any lane | | |
+| 8 | Read | the project's captures, `words`, a fresh reader, a fresh conformance reviewer | any visible change, on any lane | | |
 | 9 | Deliver | the definition's steps; `ready` first | ✓ | ✓ | ✓ |
 | 10 | Audit | judgement, fresh | | | where delivery puts the change somewhere Verify did not run |
 | 11 | Accept | the person | ✓ | ✓ | ✓ |
@@ -46,15 +46,15 @@ The goal: a ticket goes in, and the outcome it exists for comes true for its use
 5. **Build** (`roles/build.md`): a failing test first, then the code, then a look at the running app.
 6. **Gate.** The builder runs `gate` as the last act of every build and fix, on the tree brought up to date with its base; it reruns only the entries that what changed since they passed can reach. On the critical lane the builder runs `checks` with it. Whoever moves the branch afterwards runs both again.
 7. **Verify** (`roles/verify.md`): a fresh agent with the brief and the diff, never the builder's account. When every verifier has returned, one fresh triage judge (`roles/triage.md`) rules on everything the workers found on the way; what it rules fixed here joins the findings in the fix round.
-8. **Read** (`roles/read.md`): the project captures the ground's screens across their state axes; `words` counts the visible words; fresh readers answer the questions from the screenshots alone, and the orchestrator scores them against the answer key (`roles/read-score.md`). After a fix, one reader reads the changed states only.
-9. **Deliver** (`roles/deliver.md`): `ready` must pass at the tree to be delivered: the gate, the branch up to date with its base, the lane not below its floor, the newest verification clean, the checks and the read where they apply, the approval where the change cannot be undone, and the question sheet unchanged since the person saw it. Then the definition's steps, each confirmed from its output, and the handoff.
+8. **Read** (`roles/read.md`): the project captures the ground's screens across their state axes; `words` counts the visible words; fresh readers answer the questions from the screenshots alone, and the orchestrator scores them against the answer key (`roles/read-score.md`). A fresh conformance reviewer (`roles/conform.md`) judges every captured screen against the project's design system and its accepted screen of the same kind; each finding it writes, caused by the change, stops delivery as a wrong answer does, and what was there before goes to triage. After a fix, one reader and the conformance reviewer look at the changed states only.
+9. **Deliver** (`roles/deliver.md`): `ready` must pass at the tree to be delivered: the gate, the branch up to date with its base, the lane not below its floor, the newest verification clean, the checks, the read and the conformance review where they apply, the approval where the change cannot be undone, and the question sheet unchanged since the person saw it. Then the definition's steps, each confirmed from its output, and the handoff.
 10. **Audit** (`roles/audit.md`): each fact people act on compared with its record where the change now runs.
 11. **Accept.** The person tries it. The orchestrator restates each rejection in one line with the class it took it as; the person corrects the class if it is wrong. The ticket folder and worktrees stay until the person accepts or says to close; then `record`, and cleanup.
 
 | Rejection | What happens |
 |---|---|
 | Missed purpose: the screen answers the wrong question | Back to Shape, from the question sheet restated with the person, then every later step of its lane, as a shaped screen |
-| Defect: it does not do what was agreed, or a bug the person met on the ticket's ground | One fix round, on the ticket's lane: build, `lane` on the new diff, the confirming checks, a read of the changed states, then Deliver again with `ready` first |
+| Defect: it does not do what was agreed, or a bug the person met on the ticket's ground | One fix round, on the ticket's lane: build, `lane` on the new diff, the confirming checks, a read and a conformance review of the changed states, then Deliver again with `ready` first |
 | New wish | Added to the ticket only at the person's word, as below; otherwise a note |
 
 **Work the person adds to a ticket** after Discover is discovered before it is built: Discover adds a section to the brief with its acceptance checks, paths and questions, the orchestrator adds what the person named to `Ground:`, in their terms, and `lane --paths` runs again.

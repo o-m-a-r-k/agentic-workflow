@@ -22,6 +22,7 @@
 //   read      with "Screen: touched" or "shaped": the highest-numbered evidence/read-<n>.md says "Verdict: pass" and its
 //             "Commit:" lines name every worktree whose change touches screen_paths, with no screen file of the change changed
 //             since (a base that moved without touching the change's screen files keeps the read, as it keeps a verify)
+//   conform   the same, for the highest-numbered evidence/conform-<n>.md (the design-conformance review)
 //   approval  with "Undo: no" in BRIEF.md or at the top of a verify file: STATE.md's "Approval:" starts "given"
 //   questions with QUESTIONS.md: STATE.md's "Question sheet: <12 hex>" is the first 12 hex of its sha256
 // Writes evidence/ready.md (its History line counts the runs and the failed ones) and, on a pass, evidence/ready.json
@@ -104,19 +105,19 @@ const standsAll = (t) => {
   }
 }
 
-// read
-if (!['touched', 'shaped'].includes(T.screen)) row('read', 'ok (none)');
-else {
-  const screen = screenOf(def), reads = top(/^read-(\d+)\.md$/), f = reads.at(-1);
-  if (!f) row('read', fail('no evidence/read-<n>.md'));
-  else {
-    const t = read(join(T.ev, f)), cs = commitsOf(t);
-    const screenRepos = T.repos.filter((w) => (namesBetween(w.path, w.base, 'HEAD') || []).some((x) => screen(`${w.name}/${x}`))).map((w) => w.name);
-    const missing = screenRepos.filter((r) => !cs.some((c) => c.repo === r));
-    const stale = cs.flatMap((c) => { const w = W[c.repo], n = w && namesBetween(w.path, c.sha, 'HEAD'); return !n ? [`${c.repo}@${c.sha.slice(0, 12)} is not a commit here`] : n.filter((x) => screen(`${c.repo}/${x}`) && R.changeFiles(w).includes(x)).slice(0, 3).map((x) => `${c.repo}/${x} changed since`); });
-    row('read', verdictOf(t) !== 'pass' ? fail(`${f} says Verdict: ${verdictOf(t) || '(none)'}`) : !cs.length ? fail(`${f} has no "Commit: <repo>@<sha>" line`) : missing.length ? fail(`${f} names no commit of ${missing.join(', ')}`) : stale.length ? fail(`${f}: ${stale.join(', ')}`) : `ok (${f})`);
-  }
-}
+// read and conform: the same rule for the readers' score and the design-conformance review
+const screenRow = (name) => {
+  if (!['touched', 'shaped'].includes(T.screen)) return row(name, 'ok (none)');
+  const screen = screenOf(def), f = top(new RegExp(`^${name}-(\\d+)\\.md$`)).at(-1);
+  if (!f) return row(name, fail(`no evidence/${name}-<n>.md`));
+  const t = read(join(T.ev, f)), cs = commitsOf(t);
+  const screenRepos = T.repos.filter((w) => (namesBetween(w.path, w.base, 'HEAD') || []).some((x) => screen(`${w.name}/${x}`))).map((w) => w.name);
+  const missing = screenRepos.filter((r) => !cs.some((c) => c.repo === r));
+  const stale = cs.flatMap((c) => { const w = W[c.repo], n = w && namesBetween(w.path, c.sha, 'HEAD'); return !n ? [`${c.repo}@${c.sha.slice(0, 12)} is not a commit here`] : n.filter((x) => screen(`${c.repo}/${x}`) && R.changeFiles(w).includes(x)).slice(0, 3).map((x) => `${c.repo}/${x} changed since`); });
+  row(name, verdictOf(t) !== 'pass' ? fail(`${f} says Verdict: ${verdictOf(t) || '(none)'}`) : !cs.length ? fail(`${f} has no "Commit: <repo>@<sha>" line`) : missing.length ? fail(`${f} names no commit of ${missing.join(', ')}`) : stale.length ? fail(`${f}: ${stale.join(', ')}`) : `ok (${f})`);
+};
+screenRow('read');
+screenRow('conform');
 
 // approval and the question sheet
 if (T.undo !== 'no') row('approval', 'ok (none needed)');

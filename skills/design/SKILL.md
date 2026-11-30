@@ -30,8 +30,9 @@ A screen answers the questions its person arrives with. It is not a rendering of
 A screen is judged by a closed question with a right answer, never by "find issues".
 
 - **The reading test.** A fresh reader gets the screenshots and the questions only, and answers each for each scenario. The answers are compared with a key written from the seeded data before the screen was built.
-- **What counts:** a wrong answer; an answer that would lead to a wrong or irreversible action; an answer found only in a sentence, which counts as not given; a captured state that is broken, clipped or misleading; a design-system or accessibility rule broken, found by lint or a script.
-- **What does not count:** "could be clearer", a preference between layouts that both pass, wording, anything with no wrong answer behind it.
+- **The conformance review.** A fresh reviewer takes each captured screen's kind, writes the project's design-system rules for that kind before judging, and answers each against the capture and its source, the design system winning where it and the reference disagree; then compares the screen with the accepted screen of the same kind for grouping, separation, hierarchy and whether it belongs beside it. Readers judge whether the screen answers; this judges whether it is built and composed as the product's screens are. Neither passes a screen alone.
+- **What counts:** a wrong answer; an answer that would lead to a wrong or irreversible action; an answer found only in a sentence, which counts as not given; a captured state that is broken, clipped or misleading; a design-system or accessibility rule broken; a difference from the accepted screen of the same kind in grouping, separation or hierarchy, with the design-system section or the reference's own treatment it departs from.
+- **What does not count:** "could be clearer", a preference between layouts that both pass, wording, anything with neither a wrong answer nor a broken rule or reference behind it.
 - **The fix changes what the screen shows.** Where only a sentence could answer a question, either nobody asks that question there, or the product is missing an action and that is a product question. A question leaves the sheet only when every reader marked it not asked there, and the person is shown each one that left.
 - **Words are counted.** A fix that grows the visible words of a state is looked at again for structure. This is a signal, not a limit.
 - **Two looks anyone can take:** cover the sentences, and the person can still tell what is true and what to do; blur the page, and the loudest thing is the answer they came for.
@@ -40,4 +41,4 @@ A screen is judged by a closed question with a right answer, never by "find issu
 
 Restate the question sheet with them, then derive the directions again from it, not from the findings against the last version. Write the rejection into the project's design reference as a before and after with the principle behind it.
 
-The project supplies its specifics: its design system, the screens the person has accepted and why, which composition suits which job, its state axes and how to seed them, how screens are captured with their visible text, and the rules learned from rejections.
+The project supplies its specifics: its design system, the screens the person has accepted and why, of which kind each is, which composition suits which job, its state axes and how to seed them, how screens are captured with their visible text, and the rules learned from rejections.

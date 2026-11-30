@@ -15,6 +15,7 @@ roles:
     verify:      { model: opus,   effort: high }
     verify-direct: { model: sonnet, effort: high }
     read:        { model: sonnet, effort: high }
+    conform:     { model: opus,   effort: high }
     deliver:     { model: sonnet, effort: medium }
     audit:       { model: sonnet, effort: high }
   codex:
@@ -30,5 +31,6 @@ roles:
     verify:      { effort: high }
     verify-direct: { effort: medium }
     read:        { effort: high }
+    conform:     { effort: high }
     deliver:     { effort: medium }
     audit:       { effort: high }

@@ -14,7 +14,7 @@ The plugin is five skills (deliver, onboard, design, test, triage), the files th
 | Standard | New behaviour, no boundary touched | A brief, a build, a fresh verifier, the gate |
 | Critical | A boundary or a migration is touched, it adds a rule for a fact people act on, or changes what one decides, outside the mapped code, or it cannot be undone | A short design with one challenge, a verifier per boundary with the project's fact checks, the gate, an audit where it is deployed |
 
-**Screens start from questions.** A new or restructured screen begins with a half-page question sheet (who arrives, what they ask, in what order) and an answer key written from seeded data. Three rough directions are built in the real app and you pick one from screenshots: the one planned wait on you. The built screen is then judged by fresh readers answering the questions from screenshots alone, scored against the key. An answer found only in a sentence counts as not given, so a screen cannot be passed by adding text.
+**Screens start from questions.** A new or restructured screen begins with a half-page question sheet (who arrives, what they ask, in what order) and an answer key written from seeded data. Three rough directions are built in the real app and you pick one from screenshots: the one planned wait on you. The built screen is then judged by fresh readers answering the questions from screenshots alone, scored against the key. An answer found only in a sentence counts as not given, so a screen cannot be passed by adding text. A fresh reviewer also judges every captured screen against the project's design system and its accepted screen of the same kind; a screen that answers right but does not belong to the product does not pass.
 
 **Loops end by rule.** A finding needs evidence or it is a note. A recheck reads only the fix. When the same finding stays open twice, the choice behind it is wrong and you are asked one question.
 
@@ -35,7 +35,7 @@ flowchart TD
   B --> L2["lane on the diff"]
   L2 -- "raised" --> De
   L2 --> V["Verify: fresh, from brief and diff"]
-  L2 -- "visible change" --> R["Read: answers scored against the key"]
+  L2 -- "visible change" --> R["Read: answers scored against the key; design conformance against the reference"]
   V --> Tj["Triage judge: what was found on the way"]
   V -- "finding with evidence" --> B
   Tj -- "fix here" --> B

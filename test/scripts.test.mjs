@@ -731,6 +731,7 @@ test('ready holds every row on a settled ticket and names the row that breaks', 
   assert.equal(f.C().status, 0);
   write(f.ev('verify-1.md'), `Commit: catalog@${head} web@${whead}\nVerdict: clean\n`);
   write(f.ev('read-1.md'), `Commit: web@${whead}\nVerdict: pass\n`);
+  write(f.ev('conform-1.md'), `Commit: web@${whead}\nVerdict: pass\n`);
   const R = () => { const r = f.R(); return { status: r.status, out: r.stdout, row: (n) => (r.stdout.match(new RegExp(`^\\| ${n} \\| (.*) \\|$`, 'm')) || [])[1] }; };
   // the diff touches the loans boundary: a verification that names no boundary does not cover it
   assert.match(R().row('verify'), /^fail: loans: no verify file names this boundary/);
@@ -800,6 +801,7 @@ test('ready holds every row on a settled ticket and names the row that breaks', 
   r = R();
   assert.equal(r.status, 1);
   assert.match(r.row('read'), /^fail: read-1\.md: web\/messages\/en\.json changed since/);
+  assert.match(r.row('conform'), /^fail: conform-1\.md: web\/messages\/en\.json changed since/, 'the conformance review is held to the screen files as the read is');
   assert.match(r.row('verify'), /does not stand for HEAD/);
   assert.match(r.row('gate'), /^fail: 4 web \\\| always .*changed since it passed/);
   // the base moves
@@ -900,8 +902,17 @@ test('ready keeps a read when the base moved through screen files the change doe
   f.brief('standard', ['web/src/pages/loan.tsx']);
   write(f.ev('verify-1.md'), `Commit: web@${whead}\nVerdict: clean\n`);
   write(f.ev('read-1.md'), `Commit: web@${whead}\nVerdict: pass\n`);
+  write(f.ev('conform-1.md'), `Commit: web@${whead}\nVerdict: pass\n`);
   const row = (n) => (f.R().stdout.match(new RegExp(`^\\| ${n} \\| (.*) \\|$`, 'm')) || [])[1];
   assert.match(row('read'), /^ok \(read-1\.md\)/);
+  assert.match(row('conform'), /^ok \(conform-1\.md\)/);
+  rmSync(f.ev('conform-1.md'));
+  assert.match(row('conform'), /^fail: no evidence\/conform-<n>\.md/, 'a visible change with no conformance review does not deliver');
+  write(f.ev('conform-1.md'), `Commit: web@${whead}\nVerdict: pass\n`);
+  write(f.ev('conform-2.md'), `Commit: web@${whead}\nVerdict: fix: 3\n`);
+  assert.match(row('conform'), /^fail: conform-2\.md says Verdict: fix/, 'a conformance finding stops delivery as a wrong answer does');
+  write(f.ev('conform-3.md'), `Commit: web@${whead}\nVerdict: pass\n`);
+  assert.match(row('conform'), /^ok \(conform-3\.md\)/);
   const branch = git(f.w.path, 'rev-parse', '--abbrev-ref', 'HEAD');
   git(f.w.path, 'checkout', '-q', 'main');
   write(join(f.w.path, 'messages/other.json'), '{"a": "b"}\n');
@@ -1051,7 +1062,7 @@ test('a two-repo ticket walked through its whole life: every script answers at e
 // what a script reads. These fail when one half is reworded without the other.
 test('the text names every line the scripts read, and the scripts read every form the text prescribes', () => {
   const skill = join(scripts, '..'), text = (p) => readFileSync(join(skill, p), 'utf8');
-  const says = { 'roles/verify.md': ['Verdict: clean', 'Commit: <repo>@<sha>', 'Boundary:', 'Undo: no', 'Check:', 'Result:', 'Seen:'], 'roles/confirm.md': ['Verdict: closed', 'Commit: <repo>@<sha>', 'Confirms: verify-<n>'], 'roles/read-score.md': ['Verdict: pass', 'Commit: <repo>@<sha>'], 'roles/audit.md': ['Findings:'], 'roles/deliver.md': ['missed.md'], 'templates/BRIEF.md': ['Lane:', 'Undo:', 'Screen:', '## Paths', '## Acceptance'], 'templates/DESIGN.md': ['## Surface', '## Decisions', 'Oracles changed'], 'SKILL.md': ['start <role>', 'return <role>: <status>', 'Question sheet:'] };
+  const says = { 'roles/verify.md': ['Verdict: clean', 'Commit: <repo>@<sha>', 'Boundary:', 'Undo: no', 'Check:', 'Result:', 'Seen:'], 'roles/confirm.md': ['Verdict: closed', 'Commit: <repo>@<sha>', 'Confirms: verify-<n>'], 'roles/read-score.md': ['Verdict: pass', 'Commit: <repo>@<sha>'], 'roles/conform.md': ['Verdict: pass', 'Commit: <repo>@<sha>', 'conform-<n>.md'], 'roles/audit.md': ['Findings:'], 'roles/deliver.md': ['missed.md'], 'templates/BRIEF.md': ['Lane:', 'Undo:', 'Screen:', '## Paths', '## Acceptance'], 'templates/DESIGN.md': ['## Surface', '## Decisions', 'Oracles changed'], 'SKILL.md': ['start <role>', 'return <role>: <status>', 'Question sheet:'] };
   for (const [file, lines] of Object.entries(says)) for (const l of lines) assert.ok(text(file).includes(l), `${file} no longer names "${l}", which a script reads`);
   // the state template, filled the way it says, is read whole
   const f = ticket();

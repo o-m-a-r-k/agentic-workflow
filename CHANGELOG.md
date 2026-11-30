@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.18.0
+
+From two screens rejected on the same day for not following the project's design system, each having passed its read: a dialog that was a flat stack of twelve label-value fields with technical identifiers first, and a dialog with a page-form field laid out in two columns outside its margin. The method judged a screen only by whether readers could answer from it; design-system rules counted only when lint found them, and no step compared a screen with the project's accepted screens. Of 47 read files across eight tickets, none names the design system.
+
+- **A conformance review joins every read.** A fresh reviewer (`roles/conform.md`) takes each captured screen's kind, writes the design system's rules for that kind before judging, answers each against the capture and the source, and compares grouping, separation, hierarchy and belonging with the accepted screen of the same kind. It writes `evidence/conform-<n>.md`; a finding the change caused stops delivery as a wrong answer does and goes to the builder in the fix round, and one that was there before goes to the triage judge as a found item. A finding names the design-system section or the reference's own treatment it departs from; a difference with neither is a note. After a fix it rechecks the changed states only. A project that names no design system and no accepted screens passes with a line saying so.
+- **`ready` has a `conform` row**, held to the same rule as `read` (the newest file passes and names the commits of every repository whose screens changed, and no screen file of the change changed since). The two rows share one check.
+- **The project names each accepted screen's kind** (onboard), so the reviewer can find the reference of the same kind; where none exists, the design system's section for that kind is the reference.
+- A ticket mid-flight with a visible change needs a conformance review before its next `ready`.
+
 ## 0.17.5
 
 From a session that blamed `lane` for writing relative to the current folder. It writes where its first argument points: given a path relative to the wrong folder (or none, or a flag in its place), `lane` wrote `evidence/lane.md` into a folder that is no ticket, as two tickets' `<ticket>/<ticket>/evidence/lane.md` show. `words` would do the same.
