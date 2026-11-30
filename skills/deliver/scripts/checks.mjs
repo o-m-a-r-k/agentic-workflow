@@ -17,7 +17,8 @@
 // Bound for a train (STATE.md "Target: train …"), a heavy check is not run: it stands as deferred, and the train runs
 // it. A train's own folder ("Train: <member folders>") runs, after its own checks, each member's heavy checks that are
 // due, and with --after their checks due after a step, as "<member>:<id>", on the train's worktrees: {worktree} is the train's, {ticket} the member's folder, and a
-// walk's file is the train's evidence/walk-<member>-<id>.md.
+// walk's file is the train's evidence/walk-<member>-<id>.md. A member whose head the train does not hold yet is listed
+// as "not merged yet" and its checks are left for a run after its merge.
 // One run per ticket (evidence/checks.run, see runner.mjs); --stop ends it. A stopped run writes no results, and a run
 // that doesn't finish leaves none.
 // Writes evidence/checks.json and evidence/checks/<id>.log, whose first line names the check, its spec and trees.
@@ -54,7 +55,8 @@ const writeLog = (c, spec, text, id = c.id) => { voidLast(); writeFileSync(join(
 
 const results = [];
 const label = (c, id = c.id) => `${id}${(c.surface || []).length ? ` [${c.surface.join(', ')}]` : ''}`;
-const items = [...T.checks.map((c) => ({ c, id: c.id, home: dir })), ...membersOf(T).flatMap((m) => m.M.checks.filter((c) => (c.heavy || dueKind(c) === 'after') && due(c, after)).map((c) => ({ c, id: `${m.id}:${c.id}`, home: m.dir })))];
+const members = membersOf(T), waiting = members.filter((m) => !m.merged).map((m) => m.id);
+const items = [...T.checks.map((c) => ({ c, id: c.id, home: dir })), ...members.filter((m) => m.merged).flatMap((m) => m.M.checks.filter((c) => (c.heavy || dueKind(c) === 'after') && due(c, after)).map((c) => ({ c, id: `${m.id}:${c.id}`, home: m.dir })))];
 const order = [...items.filter((x) => !dueKind(x.c)), ...items.filter((x) => due(x.c, after) && !x.c.heavy), ...items.filter((x) => due(x.c, after) && x.c.heavy)];
 for (const { c, id, home } of order) {
   const repo = c.in || Object.keys(W)[0], w = W[repo], spec = specOf(c, def);
@@ -107,9 +109,10 @@ for (const { c, id, home } of order) {
 
 const ok = results.length > 0 && results.every((r) => r.ok);
 for (const r of results) r.line ??= `${label(items.find((x) => x.id === r.id).c, r.id)}: ${r.ok ? 'pass' : `fail: ${r.reason}`}`;
-writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, ok, trees, heads, definition: def.files, results: results.map(({ id, ok, deferred, line, log, spec, heads: h }) => ({ id, ok, ...(deferred ? { deferred } : {}), line, log, spec, heads: h })) }, null, 2) + '\n');
+writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, ok, ...(waiting.length ? { notMerged: waiting } : {}), trees, heads, definition: def.files, results: results.map(({ id, ok, deferred, line, log, spec, heads: h }) => ({ id, ok, ...(deferred ? { deferred } : {}), line, log, spec, heads: h })) }, null, 2) + '\n');
 console.log(`checks: ${ok ? 'pass' : 'fail'} (${results.filter((r) => r.ok).length}/${results.length} due${after ? ', after steps included' : ''}; definition ${def.files.join(', ')})`);
 for (const r of results) console.log(`- ${r.line}`);
 if (!results.length) console.log('- no check is due');
+for (const id of waiting) console.log(`- ${id}: not merged yet, its checks not run`);
 if (!allow.length && T.checks.some((c) => due(c, after) && /^cmd:/.test(c.verify))) console.log('- no checks_allow in the project definition');
 process.exit(ok ? 0 : 1);

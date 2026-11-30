@@ -20,7 +20,8 @@
 // test files that hold a skip marker (the definition's skip_markers, or common ones).
 // Bound for a train (STATE.md "Target: train …"), heavy entries are not run: each stands as "deferred" and counts as
 // passing here; the train's gate runs them. In a train's own folder ("Train: <member folders>"), every failing entry
-// names its owners: the members whose branch changed a file the entry takes.
+// names its owners: the members merged here whose branch changed a file the entry takes; a member not merged yet is
+// listed as such.
 // Records per repo whether HEAD contains its base ref's tip. A dirty worktree is refused (exit 2). One run per ticket
 // (evidence/gate.run, see runner.mjs); --stop ends it.
 // Writes evidence/gate/<n>-<repo>.log, evidence/gate.json (kept as each entry ends) and evidence/gate.md.
@@ -72,7 +73,7 @@ mkdirSync(join(T.ev, 'gate'), { recursive: true });
 let runs = +rec.runs || 0;
 const results = new Map();
 const OK = ['pass', 'kept', 'deferred'];
-const members = membersOf(T);
+const all = membersOf(T), members = all.filter((m) => m.merged);
 const ownersOf = (e) => members.filter((m) => e.scope.some((r) => (m.changes[r] || []).some((f) => e.takes(r, f)))).map((m) => m.id);
 const save = (done) => {
   const out = entries.map((e) => ({ n: e.n, repo: e.repo, when: e.when, command: e.command, heavy: e.heavy, spec: e.spec, selected: !!e.selected, files: e.files || [], ...(results.get(e) || { result: e.bad ? 'fail' : e.selected ? 'pending' : 'not selected', reason: e.bad || '' }), passedOn: passes[e.spec]?.trees || null }));
@@ -121,6 +122,7 @@ const md = [
   `Trees: ${T.repos.map((w) => `${w.name}@${w.tree.slice(0, 12)} (HEAD ${w.head.slice(0, 12)}, base ${w.base.slice(0, 12)}${P.contains[w.name] === true ? '' : P.contains[w.name] === false ? `; behind ${w.baseRef}` : '; no base ref found locally'})`).join(', ')}`,
   ...counted.map(line),
   ...(counted.length ? [] : ['- the diff selects no gate entry']),
+  ...all.filter((m) => !m.merged).map((m) => `- ${m.id}: not merged yet, owns no failure here`),
   ...(entries.some((e) => !e.selected && !e.bad) ? [`Not selected: ${entries.filter((e) => !e.selected && !e.bad).map((e) => e.n).join(', ')}`] : []),
   '',
   'For the verifier to judge:',

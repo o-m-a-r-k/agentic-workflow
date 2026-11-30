@@ -909,6 +909,23 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   const tcx = TC();
   assert.equal(tcx.status, 0, tcx.stdout);
   assert.match(tcx.stdout, /EX-1:C2: pass/, 'the member\'s deferred check runs once, on the train');
+  // a listed member the train has not merged yet: its checks wait, and it owns no gate failure
+  const g2 = ticket();
+  edit(join(g2.cat.path, 'src/loans/renew.ts'), '>=', '>');
+  commit(g2.cat.path, 'the other change');
+  g2.state('Target: train ' + tr, 'critical');
+  g2.checks([{ ...heavyCheck, id: 'C7' }]);
+  const trState = readFileSync(join(tr, 'STATE.md'), 'utf8');
+  write(join(tr, 'STATE.md'), trState.replace('Train: ../EX-1', `Train: ../EX-1, ${g2.t}`));
+  const wait = TC();
+  assert.equal(wait.status, 0, wait.stdout);
+  assert.match(wait.stdout, /^- EX-1: not merged yet, its checks not run$/m);
+  assert.doesNotMatch(wait.stdout, /EX-1:C7/);
+  assert.match(TG().stdout, /^- EX-1: not merged yet, owns no failure here$/m);
+  write(join(tr, 'STATE.md'), trState);
+  assert.equal(TG().status, 0);
+  assert.equal(TC().status, 0);
+  g2.done();
   r = TR();
   assert.match(r.stdout, /^\| members \| fail: EX-1: cannot be undone and its Approval is not given; EX-1: deferred read, and no evidence\/read-EX-1-<n>\.md here; EX-1: deferred conform/m, 'the deferred reads are the train\'s to do');
   assert.doesNotMatch(r.stdout, /^\| verify \|/m, 'a train that only merged its members asks no verify of its own');

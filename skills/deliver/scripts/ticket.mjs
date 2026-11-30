@@ -202,11 +202,17 @@ export function ticket(dir) {
   };
 }
 
-// The member tickets a train's folder names, each with the files its branch changed from its base to its HEAD.
 export const real = (p) => { try { return realpathSync(p); } catch { return p; } };
 // What a train folder's "Train:" line lists, as real paths.
 export const trainList = (trainDir) => { const v = field(read(join(trainDir, 'STATE.md')), 'Train'); return /^(none\b|<|$)/i.test(v) ? [] : v.split(',').map((x) => x.replace(/`/g, '').trim()).filter(Boolean).map((x) => real(resolve(trainDir, x))); };
-export const membersOf = (T) => T.members.map((d) => { const M = ticket(d); return { dir: d, id: M.id, M, changes: Object.fromEntries(M.repos.map((w) => [w.name, (w.base && namesBetween(w.path, w.base, w.head)) || []])) }; });
+// The member tickets a train's folder names, each with the files its branch changed from its base to its HEAD, and
+// whether the train's worktrees already hold that HEAD in every repo (merged); a member not merged yet is reported,
+// and neither its checks run nor its files own a gate failure.
+export const membersOf = (T) => T.members.map((d) => {
+  const M = ticket(d), W = Object.fromEntries(T.repos.map((w) => [w.name, w]));
+  const merged = M.repos.length > 0 && M.repos.every((w) => w.head && W[w.name] && git(W[w.name].path, 'merge-base', '--is-ancestor', w.head, 'HEAD') !== null);
+  return { dir: d, id: M.id, M, merged, changes: Object.fromEntries(M.repos.map((w) => [w.name, (w.base && namesBetween(w.path, w.base, w.head)) || []])) };
+});
 
 // A check is due "before delivery", or "after <step>"; --after runs the second kind too. Its spec decides its result.
 export const dueKind = (c) => (/^before delivery$/i.test(String(c.due ?? '').trim()) ? 'before' : /^after \S.*$/i.test(String(c.due ?? '').trim()) ? 'after' : '');

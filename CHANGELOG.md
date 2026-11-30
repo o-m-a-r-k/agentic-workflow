@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.2
+
+From the first train on 0.19.1: `checks` on a train ran every listed member's heavy checks, including members the integration branch had not merged yet, so the train edited its `Train:` line before each run to keep them out.
+
+- **A member the train does not hold yet waits.** A member is merged when the train's worktrees contain its head in every repository. `checks` runs only merged members' checks and lists the others as "not merged yet"; `gate` names owners only among merged members and lists the others the same way. `ready` on the train still asks every member merged.
+
 ## 0.19.1
 
 From the person's side of 0.19.0: running a train meant writing a train name and `STATE.md` lines by hand, and nothing checked the name. The scripts ignored it, so two trains could take the same ticket, and a ticket could name a train that did not exist.
