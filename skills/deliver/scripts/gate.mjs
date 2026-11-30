@@ -18,6 +18,9 @@
 // are none it reaches (always: no file of its repo; globs: none they take; boundary or watch: none of that list, any repo).
 // Lists for the verifier, from the diff since each base: test files deleted, test files changed, and added lines of
 // test files that hold a skip marker (the definition's skip_markers, or common ones).
+// Bound for a train (STATE.md "Target: train …"), heavy entries are not run: each stands as "deferred" and counts as
+// passing here; the train's gate runs them. In a train's own folder ("Train: <member folders>"), every failing entry
+// names its owners: the members whose branch changed a file the entry takes.
 // Records per repo whether HEAD contains its base ref's tip. A dirty worktree is refused (exit 2). One run per ticket
 // (evidence/gate.run, see runner.mjs); --stop ends it.
 // Writes evidence/gate/<n>-<repo>.log, evidence/gate.json (kept as each entry ends) and evidence/gate.md.
@@ -27,7 +30,7 @@
 // gateCheck, which ready.mjs shares); 1 otherwise.
 import { existsSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, ticketDir, definitionOf, read, matches, spawnArgs, testFiles, addedLines, gatePlan, gateCheck, shortTrees } from './ticket.mjs';
+import { ticket, membersOf, ticketDir, definitionOf, read, matches, spawnArgs, testFiles, addedLines, gatePlan, gateCheck, shortTrees } from './ticket.mjs';
 import { runner } from './runner.mjs';
 
 const args = process.argv.slice(2);
@@ -68,10 +71,13 @@ R0.hold();
 mkdirSync(join(T.ev, 'gate'), { recursive: true });
 let runs = +rec.runs || 0;
 const results = new Map();
+const OK = ['pass', 'kept', 'deferred'];
+const members = membersOf(T);
+const ownersOf = (e) => members.filter((m) => e.scope.some((r) => (m.changes[r] || []).some((f) => e.takes(r, f)))).map((m) => m.id);
 const save = (done) => {
   const out = entries.map((e) => ({ n: e.n, repo: e.repo, when: e.when, command: e.command, heavy: e.heavy, spec: e.spec, selected: !!e.selected, files: e.files || [], ...(results.get(e) || { result: e.bad ? 'fail' : e.selected ? 'pending' : 'not selected', reason: e.bad || '' }), passedOn: passes[e.spec]?.trees || null }));
-  const pass = done && counted.length > 0 && counted.every((e) => ['pass', 'kept'].includes(results.get(e)?.result));
-  writeFileSync(join(T.ev, 'gate.json'), JSON.stringify({ time: new Date().toISOString(), definition: def.files, done, pass, bases: P.bases, heads: P.heads, trees, contains: P.contains, runs, entries: out, selected: counted.map((e) => e.n), passes, tests }, null, 2) + '\n');
+  const pass = done && counted.length > 0 && counted.every((e) => OK.includes(results.get(e)?.result));
+  writeFileSync(join(T.ev, 'gate.json'), JSON.stringify({ time: new Date().toISOString(), definition: def.files, done, pass, train: T.train, bases: P.bases, heads: P.heads, trees, contains: P.contains, runs, entries: out, selected: counted.map((e) => e.n), passes, tests }, null, 2) + '\n');
   return pass;
 };
 const set = (e, r) => results.set(e, r);
@@ -80,6 +86,7 @@ const order = [...counted.filter((e) => !e.bad && !e.heavy), ...counted.filter((
 for (const e of order) {
   const w = W[e.repo], p = passes[e.spec];
   if (!w) { set(e, { result: 'fail', reason: `no worktree "${e.repo}" in STATE.md: add one at its base to run it` }); continue; }
+  if (T.train && e.heavy) { set(e, { result: 'deferred', reason: 'heavy: the train runs it' }); continue; }
   if (p && !P.reaches(e, p.trees)) { set(e, { result: 'kept', reason: `passed on ${shortTrees(p.trees)}; nothing it reaches changed since`, log: p.log }); continue; }
   if (e.heavy && [...results.values()].some((r) => r.result === 'fail')) { set(e, { result: 'fail', reason: 'not run: an earlier entry failed' }); continue; }
   if (!e.words?.length) { set(e, { result: 'fail', reason: 'not a plain command: no shell operators, pipes or variables' }); continue; }
@@ -100,16 +107,17 @@ for (const e of order) {
   const empty = P.nothingRan.find((x) => matches(out, x));
   writeFileSync(join(dir, log), `gate ${e.n} ${e.repo} spec ${e.spec} trees ${JSON.stringify(trees)}\n$ ${argv.join(' ')}\n(in ${cwd})\n${out}\nexit ${run.status ?? run.signal}\n`);
   const ok = !run.error && run.status === 0 && !empty;
-  set(e, { result: ok ? 'pass' : 'fail', reason: ok ? '' : run.error ? `did not run: ${run.error.message}` : run.status !== 0 ? `exit ${run.status ?? run.signal}` : `ran nothing ("${empty}")`, log });
+  set(e, { ...(members.length && !ok ? { owners: ownersOf(e) } : {}), result: ok ? 'pass' : 'fail', reason: ok ? '' : run.error ? `did not run: ${run.error.message}` : run.status !== 0 ? `exit ${run.status ?? run.signal}` : `ran nothing ("${empty}")`, log });
   if (ok) passes[e.spec] = { trees, heads: P.heads, time: new Date().toISOString(), log, n: e.n };
   save(false);
 }
 const pass = save(true);
 
 const ran = [...results.values()].filter((r) => ['pass', 'fail'].includes(r.result) && r.log).length;
-const line = (e) => { const r = results.get(e); return `- ${e.n} ${e.repo} | ${e.when} | ${e.command}: ${r.result}${r.reason ? `, ${r.reason}` : ''}${r.log && r.result !== 'kept' ? ` (${r.log})` : ''}`; };
+const owners = (r) => (!r.owners ? '' : `; owners: ${r.owners.join(', ') || 'no member changed a file it takes: the merge'}`);
+const line = (e) => { const r = results.get(e); return `- ${e.n} ${e.repo} | ${e.when} | ${e.command}: ${r.result}${r.reason ? `, ${r.reason}` : ''}${owners(r)}${r.log && r.result !== 'kept' ? ` (${r.log})` : ''}`; };
 const md = [
-  `gate: ${pass ? 'pass' : 'fail'} (${counted.filter((e) => ['pass', 'kept'].includes(results.get(e)?.result)).length}/${counted.length} selected entries pass; ${ran} ran now; definition ${def.files.join(', ')})`,
+  `gate: ${pass ? 'pass' : 'fail'} (${counted.filter((e) => OK.includes(results.get(e)?.result)).length}/${counted.length} selected entries pass${T.train ? `, ${counted.filter((e) => results.get(e)?.result === 'deferred').length} of them deferred to the train` : ''}; ${ran} ran now; definition ${def.files.join(', ')})`,
   `Trees: ${T.repos.map((w) => `${w.name}@${w.tree.slice(0, 12)} (HEAD ${w.head.slice(0, 12)}, base ${w.base.slice(0, 12)}${P.contains[w.name] === true ? '' : P.contains[w.name] === false ? `; behind ${w.baseRef}` : '; no base ref found locally'})`).join(', ')}`,
   ...counted.map(line),
   ...(counted.length ? [] : ['- the diff selects no gate entry']),

@@ -176,6 +176,11 @@ export function ticket(dir) {
     lane: word(state, 'Risk lane'),
     screen: word(state, 'Screen'),
     hotfix: word(state, 'Hotfix'),
+    id: field(state, 'Ticket') || basename(dir),
+    // A ticket whose Target is a train is built and checked on its own branch with its heavy runs deferred; a train's
+    // own folder names its member tickets' folders on its "Train:" line and runs what they deferred, once.
+    members: /^(none\b|<|$)/i.test(field(state, 'Train')) ? [] : field(state, 'Train').split(',').map((x) => x.trim()).filter(Boolean).map((x) => resolve(dir, x)),
+    get train() { return !this.members.length && /^(release\s+)?train\b/i.test(field(state, 'Target')); },
     deliveries: fields(state, 'Delivered').map((v) => ({ time: v.split(/\s/)[0], where: v.split(/\s/).slice(1).join(' ') })).filter((d) => d.time),
     accepted: field(state, 'Accepted').split(/\s/)[0],
     rejections: bullets(section(state, 'Rejections')).map((l) => { const m = l.match(/^(missed purpose|defect|new wish)\s*:\s*(.*)$/i); return m ? { class: m[1].toLowerCase(), text: m[2] } : { class: '', text: l }; }),
@@ -194,6 +199,9 @@ export function ticket(dir) {
     log: read(join(ev, 'log.md')).split('\n').flatMap((l) => { const m = l.trim().match(/^(\S+)\s+(start|return)\s+([^:\s+]+)[^:]*(?::\s*(.*))?$/); const t = m && Date.parse(m[1]); return m && !isNaN(t) ? [{ time: t, kind: m[2], role: m[3], status: (m[4] || '').trim() }] : []; }),
   };
 }
+
+// The member tickets a train's folder names, each with the files its branch changed from its base to its HEAD.
+export const membersOf = (T) => T.members.map((d) => { const M = ticket(d); return { dir: d, id: M.id, M, changes: Object.fromEntries(M.repos.map((w) => [w.name, (w.base && namesBetween(w.path, w.base, w.head)) || []])) }; });
 
 // A check is due "before delivery", or "after <step>"; --after runs the second kind too. Its spec decides its result.
 export const dueKind = (c) => (/^before delivery$/i.test(String(c.due ?? '').trim()) ? 'before' : /^after \S.*$/i.test(String(c.due ?? '').trim()) ? 'after' : '');
@@ -336,16 +344,18 @@ export function gatePlan(T, def) {
 export const shortTrees = (t) => Object.entries(t || {}).map(([r, x]) => `${r}@${String(x).slice(0, 12)}`).join(' ');
 // What `gate --check` decides: every entry the current diff selects passed on trees that still stand for HEAD, at
 // least one is selected, every worktree is clean and contains its base's tip.
+// A ticket bound for a train defers its heavy entries: they stand as deferred, listed, and the train runs them.
 export function gateCheck(T, def, P = gatePlan(T, def)) {
   let rec = {};
   try { rec = JSON.parse(read(join(T.ev, 'gate.json'))) || {}; } catch {}
   const passes = rec.passes || {};
   const blockers = [...P.errors, ...(P.dirty.length ? [`uncommitted changes in ${P.dirty.join(', ')}`] : []), ...P.behind.map((b) => `${b.name}: branch is behind its base (${b.why})`)];
   const lines = P.counted.map((e) => {
+    if (T.train && e.heavy && !e.bad) return { ok: true, deferred: true, text: `${e.n} ${e.repo} | ${e.when} | ${e.command}: deferred to the train` };
     const p = passes[e.spec], why = e.bad || (!P.W[e.repo] ? `no worktree "${e.repo}" in STATE.md` : !p ? 'no pass recorded for it as written' : P.reaches(e, p.trees) ? `changed since it passed on ${shortTrees(p.trees)}` : '');
     return { ok: !why, text: `${e.n} ${e.repo} | ${e.when} | ${e.command}: ${why ? `fail, ${why}` : `passed on ${shortTrees(p.trees)}`}` };
   });
   if (!lines.length) blockers.push('the current diff selects no gate entry');
   const ok = !blockers.length && lines.every((l) => l.ok);
-  return { ok, blockers, lines, reason: blockers[0] || lines.find((l) => !l.ok)?.text || '' };
+  return { ok, blockers, lines, deferred: lines.filter((l) => l.deferred).map((l) => l.text), reason: blockers[0] || lines.find((l) => !l.ok)?.text || '' };
 }

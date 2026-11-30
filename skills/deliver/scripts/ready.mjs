@@ -25,18 +25,24 @@
 //   conform   the same, for the highest-numbered evidence/conform-<n>.md (the design-conformance review)
 //   approval  with "Undo: no" in BRIEF.md or at the top of a verify file: STATE.md's "Approval:" starts "given"
 //   questions with QUESTIONS.md: STATE.md's "Question sheet: <12 hex>" is the first 12 hex of its sha256
+// Bound for a train (STATE.md "Target: train …"): the heavy gate entries and heavy checks, a read or conformance review
+// whose screen files changed since it passed, and an approval not yet given stand as deferred, listed under
+// "Deferred to the train"; a pass prints "ready: ready for train" and ready.json records the heads and what was deferred.
+// A train's own folder ("Train: <member folders>"): the verify row becomes "members" (each member's ready.json says
+// ready for train, at the heads its branch still has, contained in this folder's worktrees, and a member whose change
+// cannot be undone has its approval given); the checks row also asks each member's heavy checks as "<member>:<id>".
 // Writes evidence/ready.md (its History line counts the runs and the failed ones) and, on a pass, evidence/ready.json
 // (each repo's tree and the base its change was measured from). Exit 0 when every row holds, else 1.
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, ticketDir, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
+import { ticket, membersOf, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
 
 const args = process.argv.slice(2);
 const dir = ticketDir(args[0], 'ready');
 const def = definitionOf(args);
 const T = ticket(dir), R = proofRules(T, def), W = Object.fromEntries(T.repos.map((w) => [w.name, w]));
 const critical = T.lane === 'critical';
-const rows = [];
+const rows = [], deferred = [], members = membersOf(T);
 const row = (name, why) => rows.push({ name, ok: !/^fail\b/.test(why) && why !== '', text: why });
 const fail = (why) => `fail: ${why}`;
 const top = (rx) => T.names.filter((f) => rx.test(f)).sort((a, b) => +a.match(rx)[1] - +b.match(rx)[1]);
@@ -46,7 +52,8 @@ const touched = T.repos.filter((w) => w.tree !== w.baseTree).map((w) => w.name);
 
 // gate and base
 const g = gateCheck(T, def);
-row('gate', g.ok ? 'ok' : fail(g.reason));
+deferred.push(...g.deferred.map((x) => `gate ${x.replace(/: deferred to the train$/, '')}`));
+row('gate', g.ok ? `ok${g.deferred.length ? ` (${g.deferred.length} heavy deferred to the train)` : ''}` : fail(g.reason));
 const behind = behindOf(T);
 row('base', !T.repos.length ? fail('no worktree') : behind.length ? fail(behind.map((b) => `${b.name}: ${b.why}`).join('; ')) : 'ok');
 
@@ -72,7 +79,45 @@ const standsAll = (t) => {
   const kinds = critical ? F.kinds.map((k) => k.kind.toLowerCase()) : [];
   const streams = [...new Set(verifies.map(of))];
   const asked = !critical ? streams : kinds.length ? kinds : streams.filter(Boolean);
-  if (!verifies.length) row('verify', fail('no evidence/verify-<n>.md'));
+  if (T.members.length) {
+    const bad = members.flatMap((m) => {
+      let rj = null;
+      try { rj = JSON.parse(read(join(m.dir, 'evidence', 'ready.json'))); } catch {}
+      if (!rj?.train) return [`${m.id}: no ready for train (evidence/ready.json)`];
+      const gone = Object.keys(rj.heads || {}).filter((r) => !m.M.repos.some((w) => w.name === r));
+      if (gone.length) return [`${m.id}: no worktree for ${gone.join(', ')} to compare its heads with`];
+      return m.M.repos.flatMap((w) => {
+        const h = rj.heads?.[w.name];
+        if (!h) return [];
+        if (h !== w.head) return [`${m.id}: ${w.name} moved since ready for train (${h.slice(0, 12)}, now ${String(w.head).slice(0, 12)})`];
+        if (!W[w.name]) return [`${m.id}: no worktree "${w.name}" here`];
+        return git(W[w.name].path, 'merge-base', '--is-ancestor', h, 'HEAD') === null ? [`${m.id}: ${w.name}@${h.slice(0, 12)} is not merged here`] : [];
+      }).concat(m.M.undo === 'no' && !/^given\b/i.test(field(m.M.state, 'Approval')) ? [`${m.id}: cannot be undone and its Approval is not given`] : []);
+    });
+    // Deferred reads and conformance reviews: the train's read-<member>-<n>.md / conform-<member>-<n>.md passes on its commits.
+    for (const m of members) {
+      let rj = {};
+      try { rj = JSON.parse(read(join(m.dir, 'evidence', 'ready.json'))) || {}; } catch {}
+      for (const kind of ['read', 'conform']) {
+        if (!(rj.deferred || []).some((d) => d.startsWith(`${kind}:`))) continue;
+        const f = top(new RegExp(`^${kind}-${m.id.replace(/[^\w-]/g, '')}-(\\d+)\\.md$`)).at(-1), t = f ? read(join(T.ev, f)) : '';
+        if (!f) bad.push(`${m.id}: deferred ${kind}, and no evidence/${kind}-${m.id}-<n>.md here`);
+        else if (verdictOf(t) !== 'pass') bad.push(`${m.id}: ${f} says Verdict: ${verdictOf(t) || '(none)'}`);
+        else if (standsAll(t)) bad.push(`${m.id}: ${f} ${standsAll(t)}`);
+      }
+    }
+    row('members', !members.length ? fail('no member ticket') : bad.length ? fail(bad.join('; ')) : `ok (${members.map((m) => m.id).join(', ')})`);
+    // What the train itself changed (a conflict resolved in a merge, a commit of its own) has no member's verification.
+    const own = T.repos.flatMap((w) => {
+      const heads = members.flatMap((m) => m.M.repos.filter((x) => x.name === w.name).map((x) => x.head)).filter(Boolean);
+      const commits = (git(w.path, 'rev-list', 'HEAD', `^${w.base}`, ...heads.map((h) => `^${h}`)) || '').split('\n').filter(Boolean);
+      return commits.filter((c) => (git(w.path, 'rev-list', '--parents', '-n', '1', c) || '').split(' ').length <= 2 || (git(w.path, 'show', '--format=', '--cc', c) || '') !== '').map((c) => `${w.name}@${c.slice(0, 12)}`);
+    });
+    if (own.length) {
+      const v = verifies.at(-1), c = v && confirmOf(v), t = v ? read(join(T.ev, c || v)) : '', want = c ? 'closed' : 'clean';
+      row('verify', !v ? fail(`the train changed code no member verified (${own.join(', ')}): no evidence/verify-<n>.md`) : verdictOf(t) !== want ? fail(`${c || v} says Verdict: ${verdictOf(t) || '(none)'}, not ${want}`) : standsAll(t) ? fail(`${c || v} ${standsAll(t)}`) : `ok (${c || v} covers ${own.join(', ')})`);
+    }
+  } else if (!verifies.length) row('verify', fail('no evidence/verify-<n>.md'));
   else if (!asked.length) row('verify', fail('on the critical lane no verify file says what it verified ("Boundary: <kind>")'));
   else {
     const out = [...new Set([...asked, ...streams])].flatMap((s) => {
@@ -90,18 +135,22 @@ const standsAll = (t) => {
 
 // checks
 {
-  const due = T.checks.filter((c) => dueKind(c) === 'before');
+  const due = [...T.checks.filter((c) => dueKind(c) === 'before').map((c) => ({ ...c, key: c.id })), ...members.flatMap((m) => m.M.checks.filter((c) => c.heavy && dueKind(c) === 'before').map((c) => ({ ...c, key: `${m.id}:${c.id}` })))];
+  const later = T.train ? due.filter((c) => c.heavy) : [];
+  deferred.push(...later.map((c) => `check ${c.id}: ${c.verify}`));
+  const need = due.filter((c) => !later.includes(c));
   let cj = null;
   try { cj = JSON.parse(read(join(T.ev, 'checks.json'))); } catch {}
   if (T.checksError) row('checks', fail(`CHECKS.json ${T.checksError}`));
   else if (!due.length) row('checks', critical ? fail('the critical lane has no CHECKS.json check due "before delivery"') : 'ok (none)');
+  else if (!need.length) row('checks', `ok (${later.length} heavy deferred to the train)`);
   else if (!cj) row('checks', fail('no evidence/checks.json: run checks'));
   else {
-    const bad = due.flatMap((c) => {
-      const x = (cj.results || []).find((y) => y.id === c.id);
-      return !x ? [`${c.id} never ran`] : !x.ok ? [`${c.id} failed`] : x.spec !== specOf(c, def) ? [`${c.id} changed since it ran`] : !T.repos.every((w) => (/^cmd:/.test(c.verify) && w.name === (c.in || T.repos[0]?.name) ? R.ranStands : R.stands)(w, x.heads?.[w.name])) ? [`${c.id} ran on commits that no longer stand`] : [];
+    const bad = need.flatMap((c) => {
+      const x = (cj.results || []).find((y) => y.id === c.key), cc = { ...c }; delete cc.key;
+      return !x ? [`${c.key} never ran`] : !x.ok || x.deferred ? [`${c.key} ${x.deferred ? 'was deferred' : 'failed'}`] : x.spec !== specOf(cc, def) ? [`${c.key} changed since it ran`] : !T.repos.every((w) => (/^cmd:/.test(c.verify) && w.name === (c.in || T.repos[0]?.name) ? R.ranStands : R.stands)(w, x.heads?.[w.name])) ? [`${c.key} ran on commits that no longer stand`] : [];
     });
-    row('checks', bad.length ? fail(bad.join(', ')) : `ok (${due.length} due)`);
+    row('checks', bad.length ? fail(bad.join(', ')) : `ok (${need.length} due${later.length ? `, ${later.length} heavy deferred to the train` : ''})`);
   }
 }
 
@@ -114,6 +163,7 @@ const screenRow = (name) => {
   const screenRepos = T.repos.filter((w) => (namesBetween(w.path, w.base, 'HEAD') || []).some((x) => screen(`${w.name}/${x}`))).map((w) => w.name);
   const missing = screenRepos.filter((r) => !cs.some((c) => c.repo === r));
   const stale = cs.flatMap((c) => { const w = W[c.repo], n = w && namesBetween(w.path, c.sha, 'HEAD'); return !n ? [`${c.repo}@${c.sha.slice(0, 12)} is not a commit here`] : n.filter((x) => screen(`${c.repo}/${x}`) && R.changeFiles(w).includes(x)).slice(0, 3).map((x) => `${c.repo}/${x} changed since`); });
+  if (T.train && stale.length && verdictOf(t) === 'pass' && cs.length && !missing.length) { deferred.push(`${name}: ${f} again on the changed states (${stale.join(', ')})`); return row(name, `ok (${f}; the changed states deferred to the train)`); }
   row(name, verdictOf(t) !== 'pass' ? fail(`${f} says Verdict: ${verdictOf(t) || '(none)'}`) : !cs.length ? fail(`${f} has no "Commit: <repo>@<sha>" line`) : missing.length ? fail(`${f} names no commit of ${missing.join(', ')}`) : stale.length ? fail(`${f}: ${stale.join(', ')}`) : `ok (${f})`);
 };
 screenRow('read');
@@ -121,7 +171,7 @@ screenRow('conform');
 
 // approval and the question sheet
 if (T.undo !== 'no') row('approval', 'ok (none needed)');
-else { const a = field(T.state, 'Approval'); row('approval', /^given\b/i.test(a) ? 'ok' : fail(`Undo: no and STATE.md's Approval is "${a || 'missing'}", not "given: …"`)); }
+else { const a = field(T.state, 'Approval'); if (T.train && !/^given\b/i.test(a)) deferred.push(`approval: the change cannot be undone; the person's approval before the train lands`); row('approval', /^given\b/i.test(a) ? 'ok' : T.train ? 'ok (deferred to the train)' : fail(`Undo: no and STATE.md's Approval is "${a || 'missing'}", not "given: …"`)); }
 const qs = join(dir, 'QUESTIONS.md');
 if (!existsSync(qs)) row('questions', 'ok (none)');
 else { const want = sha(readFileSync(qs, 'utf8')), have = (field(T.state, 'Question sheet').match(/^[0-9a-f]{12}\b/) || [])[0]; row('questions', have === want ? 'ok' : fail(have ? `QUESTIONS.md changed since the person saw it (${have}, now ${want})` : `no "Question sheet: ${want}" in STATE.md`)); }
@@ -129,15 +179,17 @@ else { const want = sha(readFileSync(qs, 'utf8')), have = (field(T.state, 'Quest
 const failed = rows.filter((r) => !r.ok);
 const last = (read(join(T.ev, 'ready.md')).match(/^History: (\d+) runs, (\d+) failed$/m) || []).slice(1).map(Number);
 const out = [
-  `ready: ${failed.length ? `stop, ${failed.length} of ${rows.length} rows fail` : 'pass'}`,
+  `ready: ${failed.length ? `stop, ${failed.length} of ${rows.length} rows fail` : T.train ? 'ready for train' : 'pass'}`,
   `History: ${(last[0] || 0) + 1} runs, ${(last[1] || 0) + (failed.length ? 1 : 0)} failed`,
   '',
   '| Row | Holds |',
   '|---|---|',
   ...rows.map((r) => `| ${r.name} | ${r.text.replace(/\|/g, '\\|')} |`),
+  ...(T.train ? ['', 'Heads:', ...T.repos.map((w) => `- ${w.name}: ${git(w.path, 'symbolic-ref', '--short', '-q', 'HEAD') || '(detached)'} at ${w.head}`), '', 'Deferred to the train:', ...(deferred.length ? deferred.map((d) => `- ${d}`) : ['- nothing'])] : []),
 ].join('\n');
 mkdirSync(T.ev, { recursive: true });
 writeFileSync(join(T.ev, 'ready.md'), out + '\n');
-if (!failed.length) writeFileSync(join(T.ev, 'ready.json'), JSON.stringify({ repos: Object.fromEntries(T.repos.map((w) => [w.name, { tree: w.tree, base: w.base }])) }, null, 2) + '\n');
+if (failed.length && T.train) rmSync(join(T.ev, 'ready.json'), { force: true });
+if (!failed.length) writeFileSync(join(T.ev, 'ready.json'), JSON.stringify({ repos: Object.fromEntries(T.repos.map((w) => [w.name, { tree: w.tree, base: w.base }])), ...(T.train ? { train: true, heads: Object.fromEntries(T.repos.map((w) => [w.name, w.head])), deferred } : {}) }, null, 2) + '\n');
 console.log(out);
 process.exit(failed.length ? 1 : 0);

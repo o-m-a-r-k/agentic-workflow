@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+
+From tickets bound for a release train: each was to build on its own branch with targeted tests only and report "ready for train", and one integration branch was to run the heavy suites once. `ready` still asked every gate entry and every check, heavy ones included, and an approval, so workers ran container suites, stack rebuilds and the gate on every fix round. One train ticket ran six heavy suite runs and rebuilt its walkthrough stack three times (once per round), and its `ready` still failed on the approval.
+
+- **A ticket can be bound for a train** (`Target: train <name>` in `STATE.md`). `gate` and `checks` then run only what is light: a gate entry marked `heavy` and a check marked `heavy` stand as deferred. `ready` passes as `ready for train`, listing each repo's branch and head and what was deferred: the heavy entries and checks, a read or conformance review whose screen files a later fix changed, and an approval not yet given. Builders run nothing heavy on the branch, in any round, and rebuild no running app for a round.
+- **The train is its own ticket folder** (`Train: <member folders>`) on one integration branch. Its `gate` runs every entry once and names, for each failure, the members whose branch changed a file the entry takes; its `checks` runs each member's heavy checks once on the train's worktrees, as `<member>:<id>`; one capture feeds the deferred reads and conformance reviews. `ready` on the train replaces the verify row with `members`: each member ready for train at heads its branch still has, merged here, with its approval given where its change cannot be undone.
+- `CHECKS.json`'s `heavy` now says what makes a check heavy.
+
 ## 0.18.0
 
 From two screens rejected on the same day for not following the project's design system, each having passed its read: a dialog that was a flat stack of twelve label-value fields with technical identifiers first, and a dialog with a page-form field laid out in two columns outside its margin. The method judged a screen only by whether readers could answer from it; design-system rules counted only when lint found them, and no step compared a screen with the project's accepted screens. Of 47 read files across eight tickets, none names the design system.

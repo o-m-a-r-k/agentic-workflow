@@ -14,13 +14,17 @@
 //     and a green proof line with the same words on such a commit is adopted; neither runs again. An oracle always runs.
 //   verify "walk: <steps>": passes when evidence/walk-<id>.md has the lines "Check: <id>", "Commit: <repo>@<sha>" on a
 //     commit that stands, "Result: pass" and "Seen: <what was seen>".
+// Bound for a train (STATE.md "Target: train …"), a heavy check is not run: it stands as deferred, and the train runs
+// it. A train's own folder ("Train: <member folders>") runs, after its own checks, each member's heavy checks that are
+// due, and with --after their checks due after a step, as "<member>:<id>", on the train's worktrees: {worktree} is the train's, {ticket} the member's folder, and a
+// walk's file is the train's evidence/walk-<member>-<id>.md.
 // One run per ticket (evidence/checks.run, see runner.mjs); --stop ends it. A stopped run writes no results, and a run
 // that doesn't finish leaves none.
 // Writes evidence/checks.json and evidence/checks/<id>.log, whose first line names the check, its spec and trees.
 // Exit 0 when every due check passes, and at least one is due.
 import { existsSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { ticket, ticketDir, definitionOf, proofRules, read, field, matches, trivial, spawnArgs, split, allowed, due, dueKind, specOf, normPath } from './ticket.mjs';
+import { ticket, membersOf, ticketDir, definitionOf, proofRules, read, field, matches, trivial, spawnArgs, split, allowed, due, dueKind, specOf, normPath } from './ticket.mjs';
 import { runner } from './runner.mjs';
 
 const args = process.argv.slice(2);
@@ -46,22 +50,24 @@ mkdirSync(join(T.ev, 'checks'), { recursive: true });
 // The last whole result stops standing the moment a run starts replacing its logs; a run that doesn't finish leaves none.
 let logsTouched = false;
 const voidLast = () => { if (!logsTouched) rmSync(join(T.ev, 'checks.json'), { force: true }); logsTouched = true; };
-const writeLog = (c, spec, text) => { voidLast(); writeFileSync(join(T.ev, 'checks', `${c.id}.log`), `check ${c.id} spec ${spec} trees ${JSON.stringify(trees)}\n${text}`); };
+const writeLog = (c, spec, text, id = c.id) => { voidLast(); writeFileSync(join(T.ev, 'checks', `${id.replace(':', '-')}.log`), `check ${id} spec ${spec} trees ${JSON.stringify(trees)}\n${text}`); };
 
 const results = [];
-const label = (c) => `${c.id}${(c.surface || []).length ? ` [${c.surface.join(', ')}]` : ''}`;
-const order = [...T.checks.filter((c) => !dueKind(c)), ...T.checks.filter((c) => due(c, after) && !c.heavy), ...T.checks.filter((c) => due(c, after) && c.heavy)];
-for (const c of order) {
+const label = (c, id = c.id) => `${id}${(c.surface || []).length ? ` [${c.surface.join(', ')}]` : ''}`;
+const items = [...T.checks.map((c) => ({ c, id: c.id, home: dir })), ...membersOf(T).flatMap((m) => m.M.checks.filter((c) => (c.heavy || dueKind(c) === 'after') && due(c, after)).map((c) => ({ c, id: `${m.id}:${c.id}`, home: m.dir })))];
+const order = [...items.filter((x) => !dueKind(x.c)), ...items.filter((x) => due(x.c, after) && !x.c.heavy), ...items.filter((x) => due(x.c, after) && x.c.heavy)];
+for (const { c, id, home } of order) {
   const repo = c.in || Object.keys(W)[0], w = W[repo], spec = specOf(c, def);
-  const r = { id: c.id, spec, heads, results: [] };
+  const r = { id, spec, heads, results: [] };
   results.push(r);
   const no = (reason) => Object.assign(r, { ok: false, reason });
   if (!dueKind(c)) { no(`due "${c.due ?? ''}" is neither "before delivery" nor "after <step>"`); continue; }
+  if (T.train && c.heavy) { Object.assign(r, { ok: true, deferred: true, line: `${label(c, id)}: deferred to the train` }); continue; }
   if (!w) { no(`no worktree "${repo}" in STATE.md`); continue; }
   if (!/^cmd:/.test(c.verify)) {
-    const file = `evidence/walk-${c.id}.md`, ev = read(join(dir, file)), [wr, ws] = field(ev, 'commit').split(/\s/)[0].split('@');
+    const file = `evidence/walk-${id.replace(':', '-')}.md`, ev = read(join(dir, file)), [wr, ws] = field(ev, 'commit').split(/\s/)[0].split('@');
     if (!ev) no(`no ${file}`);
-    else if (field(ev, 'check') !== c.id) no(`${file} has no "Check: ${c.id}" line`);
+    else if (![c.id, id].includes(field(ev, 'check'))) no(`${file} has no "Check: ${id}" line`);
     else if (!/^pass\b/i.test(field(ev, 'result'))) no(`${file} says Result: ${field(ev, 'result') || '(none)'}`);
     else if (!field(ev, 'seen')) no(`${file} has no "Seen:" line saying what was seen`);
     else if (!W[wr] || !R.stands(W[wr], ws)) no(`${file} names ${field(ev, 'commit') || 'no commit'}, which doesn't stand for ${wr || repo} HEAD`);
@@ -77,31 +83,31 @@ for (const c of order) {
   const changedHere = (x) => T.oraclesChanged.includes(normPath(x)) && W[normPath(x).split('/')[0]];
   const where = (x) => (changedHere(x) ? join(W[normPath(x).split('/')[0]].path, normPath(x).split('/').slice(1).join('/')) : resolve(def.dir, x));
   if (own.some((x) => !existsSync(where(x)))) { no(`${own.join(' ')} is not in ${own.some(changedHere) ? 'the worktree' : `the definition's folder ${def.dir}`}`); continue; }
-  const sub = argv.map((a) => (own.includes(a) ? where(a) : a.replaceAll('{worktree}', w.path).replaceAll('{ticket}', dir)));
+  const sub = argv.map((a) => (own.includes(a) ? where(a) : a.replaceAll('{worktree}', w.path).replaceAll('{ticket}', home)));
   const holds = (out) => !nothingRan.find((p) => matches(out, p)) && matches(out, c.expect);
   // The same check passed on commits that stand, or a green proof line ran these words on one: it stands, unrun.
-  const kept = !own.length && last?.results?.find((x) => x.id === c.id && x.ok && x.spec === spec && allStand(x.heads, repo));
+  const kept = !own.length && last?.results?.find((x) => x.id === id && x.ok && x.spec === spec && (home === dir ? allStand(x.heads, repo) : R.ranStands(w, x.heads?.[repo])));
   const proof = !own.length && T.proofs.findLast((p) => p.repository === w.repository && R.isGreen(p) && JSON.stringify(p.argv) === JSON.stringify(sub) && holds(p.log || ''));
-  if (kept) { Object.assign(r, { ok: true, log: kept.log, heads: kept.heads, line: `${label(c)}: pass (stands from ${kept.heads[repo]?.slice(0, 12)})` }); continue; }
+  if (kept) { Object.assign(r, { ok: true, log: kept.log, heads: kept.heads, line: `${label(c, id)}: pass (stands from ${kept.heads[repo]?.slice(0, 12)})` }); continue; }
   if (proof) {
-    writeLog(c, spec, `adopted: the proof line of ${proof.time} ran these words at ${proof.head}\n${proof.log}\n`);
-    Object.assign(r, { ok: true, log: `evidence/checks/${c.id}.log`, line: `${label(c)}: pass (adopted from proof, ${proof.time})` });
+    writeLog(c, spec, `adopted: the proof line of ${proof.time} ran these words at ${proof.head}\n${proof.log}\n`, id);
+    Object.assign(r, { ok: true, log: `evidence/checks/${id.replace(':', '-')}.log`, line: `${label(c, id)}: pass (adopted from proof, ${proof.time})` });
     continue;
   }
   const cwd = own.length ? def.dir : w.path, s = spawnArgs(sub);
   if (s.error) { no(s.error); continue; }
   voidLast();
-  const run = await R0.exec(s.argv[0], s.argv.slice(1), { cwd, env: { ...process.env, ...s.env, CHECK_WORKTREE: w.path, CHECK_TICKET: dir }, windowsVerbatimArguments: !!s.verbatim });
+  const run = await R0.exec(s.argv[0], s.argv.slice(1), { cwd, env: { ...process.env, ...s.env, CHECK_WORKTREE: w.path, CHECK_TICKET: home }, windowsVerbatimArguments: !!s.verbatim });
   const out = `${run.stdout || ''}${run.stderr || ''}${run.error ? run.error.message : ''}`;
   const empty = nothingRan.find((p) => matches(out, p));
-  writeLog(c, spec, `$ ${sub.join(' ')}\n(in ${cwd})\n${out}\nexit ${run.status ?? run.signal}\n`);
-  Object.assign(r, { ok: !run.error && run.status === 0 && holds(out), log: `evidence/checks/${c.id}.log` });
+  writeLog(c, spec, `$ ${sub.join(' ')}\n(in ${cwd})\n${out}\nexit ${run.status ?? run.signal}\n`, id);
+  Object.assign(r, { ok: !run.error && run.status === 0 && holds(out), log: `evidence/checks/${id.replace(':', '-')}.log` });
   if (!r.ok) r.reason = run.error ? `did not run: ${run.error.message}` : run.status !== 0 ? `exit ${run.status ?? run.signal}` : empty ? `ran nothing ("${empty}")` : `output does not hold expect "${c.expect}"`;
 }
 
 const ok = results.length > 0 && results.every((r) => r.ok);
-for (const r of results) r.line ??= `${label(T.checks.find((c) => c.id === r.id))}: ${r.ok ? 'pass' : `fail: ${r.reason}`}`;
-writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, ok, trees, heads, definition: def.files, results: results.map(({ id, ok, line, log, spec, heads: h }) => ({ id, ok, line, log, spec, heads: h })) }, null, 2) + '\n');
+for (const r of results) r.line ??= `${label(items.find((x) => x.id === r.id).c, r.id)}: ${r.ok ? 'pass' : `fail: ${r.reason}`}`;
+writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, ok, trees, heads, definition: def.files, results: results.map(({ id, ok, deferred, line, log, spec, heads: h }) => ({ id, ok, ...(deferred ? { deferred } : {}), line, log, spec, heads: h })) }, null, 2) + '\n');
 console.log(`checks: ${ok ? 'pass' : 'fail'} (${results.filter((r) => r.ok).length}/${results.length} due${after ? ', after steps included' : ''}; definition ${def.files.join(', ')})`);
 for (const r of results) console.log(`- ${r.line}`);
 if (!results.length) console.log('- no check is due');

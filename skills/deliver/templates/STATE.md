@@ -10,7 +10,8 @@ Screen: none | touched | shaped
 Hotfix: yes | no
 Outcome: <what is true for the users once delivered>
 Ground: <the screens, endpoints, messages or files the ticket names; never code>
-Target: <delivery target>, delivered status <status>
+Target: <delivery target>, delivered status <status> | train <name>
+Train: none | <member ticket folders, comma separated: only in a train's own folder>
 Started: <ISO time>
 Profile: <name> | none
 Worktree <repo>: <path from this folder or a folder above it, or absolute> on <branch>, from <base> at <sha>

@@ -42,6 +42,7 @@ flowchart TD
   R -- "wrong answer" --> B
   B -. "before a second fix round" .-> Rc["Reconsider the approach"]
   V --> Rd["ready: every proof stands at this tree"]
+  Rd -- "bound for a train" --> Tr["ready for train: heavy runs deferred; the train runs them once and sends each failure to its owner"]
   R --> Rd
   Rd --> Dl["Deliver, handoff"]
   Dl --> A["Audit (critical, deployed)"]

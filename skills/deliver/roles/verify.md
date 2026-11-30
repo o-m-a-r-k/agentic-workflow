@@ -13,7 +13,7 @@
 5. **Do the project's rules hold** (`AGENTS.md`, its design system): breaches with `file:line`.
 6. **Can the project's way of undoing a delivery reverse this change?** If it cannot and the brief says `Undo: yes`, write `Undo: no` at the top of your file and return `raise to critical`: the change needs the person's approval. It is not a finding.
 
-**On the critical lane, for your boundary:** run its oracle through `checks <ticket> --definition …` (when another run holds the ticket, wait for it); read the real paths (existing data at real volume, a migration and its way back, the same event twice or at once, a write that fails halfway, the consumers in other repositories); produce the failures the definition says how to produce. A walk is written to `evidence/walk-<id>.md` with `Check:`, `Commit:`, `Result:` and `Seen:` lines.
+**On the critical lane, for your boundary:** run its oracle through `checks <ticket> --definition …` (when another run holds the ticket, wait for it; bound for a train, it defers what is heavy, and you start nothing heavy); read the real paths (existing data at real volume, a migration and its way back, the same event twice or at once, a write that fails halfway, the consumers in other repositories); produce the failures the definition says how to produce. A walk is written to `evidence/walk-<id>.md` with `Check:`, `Commit:`, `Result:` and `Seen:` lines.
 
 **A finding** has the evidence `WORKFLOW.md` "How loops end" rule 1 asks for, and says why the guards already there do not stop it. Anything less is a note. Where the change alters shared code, check what it broke where that code is used. Something wrong that was there before the change is reported as the `triage` skill says, not silently fixed or ignored.
 

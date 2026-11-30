@@ -6,7 +6,7 @@
 
 **Good work**
 - Fetch, so the base's ref is here. If the base has commits the branch lacks, bring the branch up to date, then run `gate <ticket> --definition …`, and on the critical lane `checks`: `gate` reruns only what the base's changes reach. A conflict you resolved goes back to a verifier.
-- Before each delivery step, `ready <ticket> --definition …` must exit 0. If it does not, return its failing rows; do not deliver.
+- Before each delivery step, `ready <ticket> --definition …` must exit 0. If it does not, return its failing rows; do not deliver. Bound for a train, `ready` passing as `ready for train` is the delivery: merge nothing, and put its heads and its deferred list at the top of the handoff.
 - Take each step as the definition says and confirm it from its output. Take without asking only the steps the definition, or the person in this session, says may be taken that way. A step the project cannot undo needs the approval recorded in `STATE.md`.
 - When a step waits on something outside (a pipeline, a deploy), poll it up to the time the definition gives, and return `waiting` only past it. A hotfix's guard goes to every base the definition names.
 - After a delivery step that reaches an environment a check waits for, run `checks <ticket> --definition … --after`.
@@ -15,4 +15,4 @@
 - **At delivery,** stop and remove what the ticket left running (servers, containers, test data), each confirmed from its output. The folder and worktrees stay for a fix round.
 - **Clean up** once the orchestrator says the person has accepted or closed the ticket: write `evidence/missed.md` (one `- ` line for each thing found after the brief or design said otherwise, and where it was caught), run `record <ticket>`, then remove the worktrees, the local and merged remote branches, what `STATE.md` lists as left behind, and last the ticket folder, each confirmed from its output. What you may not remove goes to the person with the command that removes it.
 
-**You return** one line: `deliver: delivered — <where>, failing after: <check ids or none> | waiting — <what> | stopped — <ready's failing rows>, questions <n>`.
+**You return** one line: `deliver: delivered — <where, or ready for train: repo@head …>, failing after: <check ids or none> | waiting — <what> | stopped — <ready's failing rows>, questions <n>`.
