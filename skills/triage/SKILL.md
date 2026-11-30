@@ -10,7 +10,7 @@ Work on a ticket turns up things it did not ask for. The workers report them. A 
 ## What is not a found item
 
 - **What this change broke.** Something right on the base and wrong on the change is a finding: it is fixed in the ticket, always. Which it is, is shown by running it on both; when that cannot be shown, it is a finding.
-- **What the outcome needs.** While an acceptance check, the gate or a check due before delivery fails, the ticket is not done, whatever the cause. What keeps one failing is a finding even when it was there before the change.
+- **What the outcome needs.** While an acceptance check, the gate or a check due before delivery fails, the ticket is not done, whatever the cause. What keeps one failing is a finding even when it was there before the change, as is a conformance finding on a screen of the ticket's ground.
 
 Everything else the work met that is wrong, and was so before the change, is a found item. An idea for something new is reported the same way, without `shown`, and is always a note.
 

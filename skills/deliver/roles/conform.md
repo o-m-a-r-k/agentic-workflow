@@ -21,7 +21,7 @@
 
 **A finding** names the place on the capture, the source line, and the rule it breaks: a design-system section, or the accepted reference's own treatment at `file:line`. A difference with neither behind it is a note, as are wording and preference. Do not redesign the screen or propose text.
 
-**Caused by the change, or there before.** A finding counts toward your verdict when the source that causes it is in the diff, or the change put the thing on this screen. One that was there before goes under `## Found on the way`, as the `triage` skill says, and the triage judge places it.
+**Which screens count.** Every finding on a screen the ticket's ground names counts toward your verdict, whether the change caused it or it was there before: the screen the person meets is the one judged. On a screen captured only because a shared component changed, a finding counts when the source that causes it is in the diff; one that was there before goes under `## Found on the way`, as the `triage` skill says. Say for each finding which it is.
 
 **On a recheck,** say for each earlier finding whether the changed states close it, and raise a new finding only on a changed state.
 
