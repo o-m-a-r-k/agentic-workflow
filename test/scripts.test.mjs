@@ -426,7 +426,7 @@ test('checks: a pass stands while its commits stand and a green proof line with 
   git(f.cat.path, 'merge', '-q', '--no-edit', 'main');
   const again = f.C();
   assert.match(again.stdout, /C2: pass \(stands from [0-9a-f]{12}\)/);
-  assert.match(again.stdout, /C1 \[S1\]: pass$/m);
+  assert.match(again.stdout, /C1 \[S1\]: pass(?: \[stack\])?$/m);
   assert.equal(ran(), 1);
   write(join(f.cat.path, 'src/loans/renew.ts'), RENEW + '// changed again\n');
   commit(f.cat.path, 'a fix to the change');
@@ -435,7 +435,7 @@ test('checks: a pass stands while its commits stand and a green proof line with 
   assert.match(f.C().stdout, /C2: pass \(adopted from proof/);
   assert.equal(ran(), 2);
   f.checks([{ ...count, heavy: true }, goodChecks[0]]);
-  assert.match(f.C().stdout, /- C1 \[S1\]: pass\n- C2: pass/, 'heavy runs last, with no other condition');
+  assert.match(f.C().stdout, /- C1 \[S1\]: pass(?: \[stack\])?\n- C2: pass/, 'heavy runs last, with no other condition');
   write(join(f.cat.path, 'scripts/oracle.mjs'), ORACLE('worktree oracle: 0 disagreements'));
   commit(f.cat.path, 'the oracle the outcome needs');
   f.checks([{ ...goodChecks[0], expect: 'worktree oracle' }]);
@@ -1261,4 +1261,33 @@ test('work added to a brief is read with the rest; a change that cannot be undon
   writeFileSync(join(f.t, 'BRIEF.md'), readFileSync(join(f.t, 'BRIEF.md'), 'utf8') + '\n## Added: purge returned loans\n\nUndo: no. The purged rows are gone.\n');
   assert.match(row('lane'), /^fail: the floor is critical \(cannot be undone\)/);
   f.done();
+});
+
+test('checks: a check that needs a live stack says so, and one that starts its own does not', async () => {
+  const { stackBacked } = await import('../skills/deliver/scripts/checks.mjs');
+  const cmd = (verify) => ({ id: 'C1', verify });
+  assert.equal(stackBacked(cmd('cmd: node ./oracle.mjs --stack {worktree}')), true, 'given the worktree or a stack');
+  assert.equal(stackBacked(cmd('cmd: node ./scripts/oracle.mjs --stack .work/WAK-1/portal')), true);
+  assert.equal(stackBacked(cmd('cmd: yarn test:e2e:reuse -- spec.ts')), true, 'specs on a running stack');
+  assert.equal(stackBacked({ id: 'C2', verify: 'walk: renew four times on the loan page' }), true);
+  assert.equal(stackBacked(cmd('cmd: yarn test:e2e -- spec.ts')), false, 'a run that builds its own stack needs nothing left up');
+  assert.equal(stackBacked(cmd('cmd: yarn gate:e2e loans')), false);
+  assert.equal(stackBacked(cmd('cmd: yarn lint src/x.ts')), false);
+  assert.equal(stackBacked(undefined), false);
+});
+
+test('ready: the stack row appears only at a delivery point, names the ticket and says where to run it', async () => {
+  const { stackRow } = await import('../skills/deliver/scripts/ticket.mjs');
+  const base = { stackDown: 'node scripts/stacks.mjs --down {id}', ticketPath: '/w/.work/WAK-934', repos: [{ path: '/w/.work/WAK-934/api' }], rows: [{ name: 'gate', ok: true }], isTrain: false, projectDir: '/w' };
+  const row = stackRow(base);
+  assert.equal(row.name, 'stack');
+  assert.equal(row.text, 'node scripts/stacks.mjs --down WAK-934 (run in /w)', 'the folder it must run in travels with the command');
+
+  assert.equal(stackRow({ ...base, rows: [{ name: 'gate', ok: false }] }), undefined, 'a stop prints no row');
+  assert.equal(stackRow({ ...base, stackDown: '' }), undefined, 'a definition without the key prints no row');
+  assert.equal(stackRow({ ...base, isTrain: true }), undefined, "a train's own stack is still read by its landing, --after checks and audit");
+
+  const all = stackRow({ ...base, stackDown: 'x --id {id} --ticket {ticket} --worktree {worktree}' });
+  assert.equal(all.text, 'x --id WAK-934 --ticket /w/.work/WAK-934 --worktree /w/.work/WAK-934/api (run in /w)');
+  assert.equal(stackRow({ ...base, repos: [] }).text.endsWith('--down WAK-934 (run in /w)'), true, 'no worktree is empty, never a crash');
 });

@@ -42,7 +42,7 @@ flowchart TD
   R -- "wrong answer" --> B
   B -. "before a second fix round" .-> Rc["Reconsider the approach"]
   V --> Rd["ready: every proof stands at this tree"]
-  Rd -- "on a release train" --> Tr["ready for train: heavy runs deferred; the train runs them once, sends each failure to its owner, delivers once"]
+  Rd -- "on a release train" --> Tr["ready for train: heavy runs deferred, this ticket's stack goes down here; the train runs the heavy runs once, sends each failure to its owner, delivers once"]
   R --> Rd
   Rd --> Dl["Deliver, handoff"]
   Dl --> A["Audit (critical, deployed)"]
@@ -85,7 +85,7 @@ Five skills: `deliver`; `onboard`; `design`, which shaping, building and reading
 
 > Deliver EX-41, EX-42 and EX-43 as a release train.
 
-The session names the train itself (a folder `train-<n>` that did not exist, with its own integration branch), starts each ticket with targeted checks only, merges each one as it reports `ready for train`, runs the full gate and every deferred heavy check once on the train, sends each failure back to the ticket that owns it, and delivers the train once. You type no train name and no `STATE.md` line.
+The session names the train itself (a folder `train-<n>` that did not exist, with its own integration branch), starts each ticket with targeted checks only, merges each one as it reports `ready for train`, runs the full gate and every deferred heavy check once on the train, sends each failure back to the ticket that owns it, and delivers the train once. You type no train name and no `STATE.md` line. A ticket's own running stack comes down when it reports ready for train: deferral means the train does the heavy runs, not that a stack sits idle for hours, and a finding the train sends back brings it up again for that round only.
 
 **Adding a ticket that is already running.** In that ticket's session:
 

@@ -88,9 +88,29 @@ export function definition(paths) {
   const map = (key) => { const m = block(key); return Object.fromEntries((m ? m[2].split('\n') : []).map((l) => l.match(/^\s+([^\s:]+):\s*(.+)$/)).filter(Boolean).map((x) => [x[1].toLowerCase(), x[2].trim()])); };
   // A map whose values are lists: kind → [glob, glob].
   const lists = (key) => Object.fromEntries(Object.entries(map(key)).map(([k, v]) => [k, v.startsWith('[') ? items(v.replace(/\s+#.*$/, '')) : [v.replace(/\s+#.*$/, '').replace(/^['"]|['"]$/g, '')]]));
+  // One value: the first item of a list, or the inline scalar a single-line key holds. '' when no definition sets it.
+  const get = (key) => {
+    const m = block(key);
+    if (!m) return '';
+    const inline = m[1].replace(/(^|\s+)#.*$/, '').trim();
+    if (!inline) return list(key)[0] || '';
+    return inline.startsWith('[') ? list(key)[0] || '' : inline.replace(/^['"]|['"]$/g, '');
+  };
   const f = resolve(paths[0]);
-  return { list, map, lists, files: paths.map((p) => resolve(p)), dir: basename(dirname(f)) === '.agents' ? dirname(dirname(f)) : dirname(f) };
+  return { list, get, map, lists, files: paths.map((p) => resolve(p)), dir: basename(dirname(f)) === '.agents' ? dirname(dirname(f)) : dirname(f) };
 }
+/**
+ * The `ready` stack row, or undefined when there is none. A definition's `stack_down` command is filled with {id} (the
+ * ticket folder's name), {ticket} (its path) and {worktree} (its first worktree), and carries the project folder to run
+ * it in. It appears only when every other row holds, this is not a train's own folder, and no check needs a live stack
+ * after a delivery step: those readers run after ready, exactly like a train's landing, --after checks and audit.
+ */
+export const stackRow = ({ stackDown, ticketPath, repos, rows, isTrain, afterReads, projectDir }) => {
+  if (!stackDown || isTrain || afterReads || rows.some((r) => !r.ok)) return undefined;
+  const filled = String(stackDown).replaceAll('{id}', basename(ticketPath)).replaceAll('{ticket}', ticketPath).replaceAll('{worktree}', repos?.[0]?.path || '');
+  return { name: 'stack', ok: true, text: `${filled} (run in ${projectDir})` };
+};
+
 export const definitionOf = (args) => { try { return definition(vals(args, '--definition')); } catch (e) { console.error(`${basename(process.argv[1], '.mjs')}: ${e.message}`); process.exit(2); } };
 
 // On Windows a runner such as npm is a .cmd file, which Node starts only through cmd.exe. Each word reaches cmd.exe as

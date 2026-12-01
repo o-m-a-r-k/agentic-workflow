@@ -25,6 +25,12 @@
 //   conform   the same, for the highest-numbered evidence/conform-<n>.md (the design-conformance review)
 //   approval  with "Undo: no" in BRIEF.md or at the top of a verify file: STATE.md's "Approval:" starts "given"
 //   questions with QUESTIONS.md: STATE.md's "Question sheet: <12 hex>" is the first 12 hex of its sha256
+//   stack     only when every other row holds: the definition's optional `stack_down` command with {id} (the ticket
+//             folder's name), {ticket} (its path) and {worktree} (its first worktree) filled in, and the project folder to
+//             run it in, so the stack this ticket brought up comes down at its delivery point. The same row for a ticket
+//             bound for a train, whose delivery this is; not for a train's own folder, whose stack the landing, the
+//             --after checks and the audit still read. No `stack_down` in the definition, no row; a failing ticket, no
+//             row; it never changes the pass or the exit code
 // Bound for a train (STATE.md "Target: train <the train's folder>"): a "train" row asks that folder to exist and list
 // this ticket on its "Train:" line, so a ticket is in one train and the train is real. the heavy gate entries and heavy checks, a read or conformance review
 // whose screen files changed since it passed, and an approval not yet given stand as deferred, listed under
@@ -35,8 +41,9 @@
 // Writes evidence/ready.md (its History line counts the runs and the failed ones) and, on a pass, evidence/ready.json
 // (each repo's tree and the base its change was measured from). Exit 0 when every row holds, else 1.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { ticket, membersOf, trainList, real, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf } from './ticket.mjs';
+import { join, resolve, basename } from 'node:path';
+import { ticket, membersOf, trainList, real, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf, stackRow } from './ticket.mjs';
+import { stackBacked } from './checks.mjs';
 
 const args = process.argv.slice(2);
 const dir = ticketDir(args[0], 'ready');
@@ -183,6 +190,12 @@ else { const a = field(T.state, 'Approval'); if (T.train && !/^given\b/i.test(a)
 const qs = join(dir, 'QUESTIONS.md');
 if (!existsSync(qs)) row('questions', 'ok (none)');
 else { const want = sha(readFileSync(qs, 'utf8')), have = (field(T.state, 'Question sheet').match(/^[0-9a-f]{12}\b/) || [])[0]; row('questions', have === want ? 'ok' : fail(have ? `QUESTIONS.md changed since the person saw it (${have}, now ${want})` : `no "Question sheet: ${want}" in STATE.md`)); }
+
+// The stack this ticket brought up comes down at its delivery point, ready for train included; the definition's optional
+// `stack_down` says how. A row only, and only when every other row holds: it never decides the pass or the exit code.
+const afterReads = T.checks.some((c) => dueKind(c) === 'after' && stackBacked(c));
+const stack = stackRow({ stackDown: def.get('stack_down'), ticketPath: dir, repos: T.repos, rows, isTrain: trainList(dir).length > 0, afterReads, projectDir: def.dir });
+if (stack) rows.push(stack);
 
 const failed = rows.filter((r) => !r.ok);
 const last = (read(join(T.ev, 'ready.md')).match(/^History: (\d+) runs, (\d+) failed$/m) || []).slice(1).map(Number);

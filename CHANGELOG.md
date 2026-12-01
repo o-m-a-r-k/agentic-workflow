@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.19.3
+
+From three tickets of one project running at the same time on 0.19.2: `gate` and `checks` never knew which checks need a live stack, so a ticket bound for a train still had to keep one up for its walkthrough, its oracles and its reads, and nothing told anyone to stop a stack once its ticket was delivered. Measured on the project that reported it (5,518 recorded runs): three stacks at 2.3-3.5 GB each on a 31 GiB machine, one of them 17.7 h after its ticket reported ready for train; a stack build is 2.8 min p50 and 9.0 p90 while a warm restart is 7-35 s.
+
+- **`checks` says which checks read a running stack.** A check whose declaration takes `{worktree}` or `--stack`, that runs `test:e2e:reuse`, or that is a `walk:`, carries a ` [stack]` marker on its line and `stackBacked` in `checks.json`. A `cmd:` that starts its own stack (`test:e2e`, `gate:e2e`) is not marked: it needs nothing left running. The check's existing `line` string gained the suffix — nothing parses it in this repository, and a stored pass still stands, because `specOf` does not include the new field. `checks.mjs` also runs its body only when executed, so it can be imported by a test. What runs, in which order, and every exit code stay as they were: `heavy` keeps exactly its meaning.
+- **`ready` names the teardown at the delivery point.** A definition may declare `stack_down:` (for example `node scripts/stacks.mjs --down {id}`). When every other row passes, `ready` prints one `stack` row with `{id}`, `{ticket}` and `{worktree}` filled in and the project folder to run it in, for a delivered ticket and for a ticket ready for train. A train's own folder prints none: its stack is still read by the landing, the `--after` checks and the audit. A definition without the key prints no row, and the row never changes a pass or an exit code.
+- **The method says when a stack goes down.** A member's stack comes down at its delivery point; deferral means the train runs the heavy runs, not that a stack sits warm, and a finding the train sends back rebuilds it for that round only. `heavy` stays the definition's word for hours-or-unstable work. The row is withheld where something still reads the stack after `ready`: a train's landing, `--after` checks and audit, and a stack-backed check due after a delivery step.
+- `CHECKS.json` gained a field and `ready` a row; no existing key, row, deferral or exit code changed.
+
+
 ## 0.19.2
 
 From the first train on 0.19.1: `checks` on a train ran every listed member's heavy checks, including members the integration branch had not merged yet, so the train edited its `Train:` line before each run to keep them out.
