@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.4
+
+From a five-ticket train on 0.19.3: a fix the train took voided every member's deferred read and conformance review even when it changed no screen file, so the round recaptured and re-read all members' screens (24 states and six reviewers for one merge fix in backend files no screen renders). On the train, a member's review stood only while no file of the *whole train's* diff changed since its commit, in any repo, screen or not, and it had to name every repo the train touched; a single ticket's review already stood until a screen file of its *own* change changed.
+
+- **A member's review on the train goes stale by screen files only: the member's own and the train's own.** `ready`'s `members` row now judges each deferred `read-<member>-<n>.md` and `conform-<member>-<n>.md` by the rule the `read` and `conform` rows use for a single ticket, with the member's files plus the files of the train's own commits (a resolved conflict, a fix made on the train), since no member's reader saw those. It must name a commit of every repo where those files touch `screen_paths`, and it stands until one of them changes since that commit. A change outside `screen_paths` keeps every review.
+- **Accepted, as for a single ticket's moved base:** another member's change is a moved base to this member, so a shared component another member changed does not re-open this member's review; the train does not re-read a combination of members. A review may name any commit of the repo, as the single-ticket rows already allowed.
+- What changed in existing output: a stale review on the members row reads `<file> <repo>/<path> changed since` (was `<repo>@<sha> does not stand for HEAD`), `<file> names no commit of <repo>` (was `no Commit: line names <repo>`), `<file> has no "Commit: <repo>@<sha>" line`, and `<repo>@<sha> is not a commit here`. No other row, key or exit code changed.
+
 ## 0.19.3
 
 From three tickets of one project running at the same time on 0.19.2: `gate` and `checks` never knew which checks need a live stack, so a ticket bound for a train still had to keep one up for its walkthrough, its oracles and its reads, and nothing told anyone to stop a stack once its ticket was delivered. Measured on the project that reported it (5,518 recorded runs): three stacks at 2.3-3.5 GB each on a 31 GiB machine, one of them 17.7 h after its ticket reported ready for train; a stack build is 2.8 min p50 and 9.0 p90 while a warm restart is 7-35 s.

@@ -948,12 +948,18 @@ test('bound for a train: heavy gate entries and checks, a stale read and an appr
   r = TR();
   assert.match(r.stdout, new RegExp(`^\\| verify \\| fail: the train changed code no member verified \\(catalog@${own.slice(0, 12)}\\)`, 'm'));
   write(join(tr, 'evidence', 'verify-1.md'), `Commit: catalog@${own} web@${th.w}\nVerdict: clean\n`);
-  for (const k of ['read', 'conform']) write(join(tr, 'evidence', `${k}-EX-1-1.md`), `Commit: catalog@${own} web@${th.w}\nVerdict: pass\n`);
+  assert.match(TR().stdout, /^\| members \| ok \(EX-1\) \|$/m, 'a train fix that changes no screen file keeps the members\' reads');
   assert.equal(TG().status, 0);
   assert.match(TR().stdout, /^\| checks \| fail: EX-1:C2 ran on commits that no longer stand/m, 'the train\'s fix reaches the check\'s repo');
   assert.equal(TC().status, 0);
   r = TR();
   assert.equal(r.status, 0, r.stdout);
+  // a commit of the train's own that changes a screen file: no member's reader saw it, so every member's reads go stale
+  write(join(tw, 'src/pages/other.tsx'), 'export const Other = () => null;\n');
+  commit(tw, 'a train fix on a screen');
+  assert.match(TR().stdout, /^\| members \| fail: EX-1: read-EX-1-1\.md web\/src\/pages\/other\.tsx changed since; EX-1: conform-EX-1-1\.md web\/src\/pages\/other\.tsx changed since \|$/m);
+  git(tw, 'reset', '-q', '--hard', th.w);
+  assert.equal(TR().status, 0);
   // a member whose own ready fails again is withdrawn from the train
   write(f.ev('verify-2.md'), `Boundary: loans\nCommit: catalog@${head} web@${whead2}\nVerdict: fix: 1\n`);
   assert.equal(f.R().status, 1);

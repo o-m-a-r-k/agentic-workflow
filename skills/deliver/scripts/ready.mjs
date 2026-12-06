@@ -37,7 +37,9 @@
 // "Deferred to the train"; a pass prints "ready: ready for train" and ready.json records the heads and what was deferred.
 // A train's own folder ("Train: <member folders>"): the verify row becomes "members" (each member's ready.json says
 // ready for train, at the heads its branch still has, contained in this folder's worktrees, and a member whose change
-// cannot be undone has its approval given, and its Target names this folder); the checks row also asks each member's heavy checks as "<member>:<id>".
+// cannot be undone has its approval given, its Target names this folder, and each read or review it deferred passes
+// here, names a commit of every repo where that member's change or the train's own commits touch screen_paths, and no
+// such screen file changed since); the checks row also asks each member's heavy checks as "<member>:<id>".
 // Writes evidence/ready.md (its History line counts the runs and the failed ones) and, on a pass, evidence/ready.json
 // (each repo's tree and the base its change was measured from). Exit 0 when every row holds, else 1.
 import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
@@ -56,6 +58,11 @@ const fail = (why) => `fail: ${why}`;
 const top = (rx) => T.names.filter((f) => rx.test(f)).sort((a, b) => +a.match(rx)[1] - +b.match(rx)[1]);
 const verdictOf = (t) => field(t, 'Verdict').replace(/[*_`.]/g, '').trim().toLowerCase().split(/[\s:,;]/)[0] || '';
 const commitsOf = (t) => fields(t, 'Commit').flatMap((v) => [...v.matchAll(/([\w.-]+)@([0-9a-f]{7,40})/g)].map((m) => ({ repo: m[1], sha: m[2] })));
+// A read or conformance review goes stale only when a screen file of the change it judged changed since the commits it
+// names: `mine(repo)` is that change's files, this ticket's own or, on a train, the member's and the train's own
+// commits'. Another member's change is a moved base to it and keeps what was seen, as a moved base does for a ticket.
+const screen = screenOf(def);
+const staleOf = (cs, mine) => cs.flatMap((c) => { const w = W[c.repo], n = w && namesBetween(w.path, c.sha, 'HEAD'); return !n ? [`${c.repo}@${c.sha.slice(0, 12)} is not a commit here`] : n.filter((x) => screen(`${c.repo}/${x}`) && (mine(c.repo) || []).includes(x)).slice(0, 3).map((x) => `${c.repo}/${x} changed since`); });
 const touched = T.repos.filter((w) => w.tree !== w.baseTree).map((w) => w.name);
 
 // the train a bound ticket names: its folder exists and lists this ticket, so a ticket belongs to exactly one train
@@ -94,6 +101,19 @@ const standsAll = (t) => {
   const streams = [...new Set(verifies.map(of))];
   const asked = !critical ? streams : kinds.length ? kinds : streams.filter(Boolean);
   if (T.members.length) {
+    // What the train itself changed (a conflict resolved in a merge, a commit of its own) has no member's verification,
+    // and its files count as every member's when a member's screen review is judged: no member's reader saw them.
+    const ownOf = Object.fromEntries(T.repos.map((w) => {
+      const heads = members.flatMap((m) => m.M.repos.filter((x) => x.name === w.name).map((x) => x.head)).filter(Boolean);
+      const commits = (git(w.path, 'rev-list', 'HEAD', `^${w.base}`, ...heads.map((h) => `^${h}`)) || '').split('\n').filter(Boolean);
+      return [w.name, commits.flatMap((c) => {
+        const merge = (git(w.path, 'rev-list', '--parents', '-n', '1', c) || '').split(' ').length > 2;
+        const files = (git(w.path, 'show', '--format=', '--name-only', ...(merge ? ['--cc'] : []), c) || '').split('\n').filter(Boolean);
+        return !merge || files.length ? [{ c, files }] : [];
+      })];
+    }));
+    const own = T.repos.flatMap((w) => ownOf[w.name].map(({ c }) => `${w.name}@${c.slice(0, 12)}`));
+    const ownFiles = (r) => (ownOf[r] || []).flatMap((x) => x.files);
     const bad = members.flatMap((m) => {
       let rj = null;
       try { rj = JSON.parse(read(join(m.dir, 'evidence', 'ready.json'))); } catch {}
@@ -118,16 +138,15 @@ const standsAll = (t) => {
         const f = top(new RegExp(`^${kind}-${m.id.replace(/[^\w-]/g, '')}-(\\d+)\\.md$`)).at(-1), t = f ? read(join(T.ev, f)) : '';
         if (!f) bad.push(`${m.id}: deferred ${kind}, and no evidence/${kind}-${m.id}-<n>.md here`);
         else if (verdictOf(t) !== 'pass') bad.push(`${m.id}: ${f} says Verdict: ${verdictOf(t) || '(none)'}`);
-        else if (standsAll(t)) bad.push(`${m.id}: ${f} ${standsAll(t)}`);
+        else {
+          const mine = (r) => [...(m.changes[r] || []), ...ownFiles(r)];
+          const cs = commitsOf(t), missing = T.repos.map((w) => w.name).filter((r) => mine(r).some((x) => screen(`${r}/${x}`)) && !cs.some((c) => c.repo === r));
+          const stale = staleOf(cs, mine);
+          if (!cs.length || missing.length || stale.length) bad.push(`${m.id}: ${f} ${!cs.length ? 'has no "Commit: <repo>@<sha>" line' : missing.length ? `names no commit of ${missing.join(', ')}` : stale.join(', ')}`);
+        }
       }
     }
     row('members', !members.length ? fail('no member ticket') : bad.length ? fail(bad.join('; ')) : `ok (${members.map((m) => m.id).join(', ')})`);
-    // What the train itself changed (a conflict resolved in a merge, a commit of its own) has no member's verification.
-    const own = T.repos.flatMap((w) => {
-      const heads = members.flatMap((m) => m.M.repos.filter((x) => x.name === w.name).map((x) => x.head)).filter(Boolean);
-      const commits = (git(w.path, 'rev-list', 'HEAD', `^${w.base}`, ...heads.map((h) => `^${h}`)) || '').split('\n').filter(Boolean);
-      return commits.filter((c) => (git(w.path, 'rev-list', '--parents', '-n', '1', c) || '').split(' ').length <= 2 || (git(w.path, 'show', '--format=', '--cc', c) || '') !== '').map((c) => `${w.name}@${c.slice(0, 12)}`);
-    });
     if (own.length) {
       const v = verifies.at(-1), c = v && confirmOf(v), t = v ? read(join(T.ev, c || v)) : '', want = c ? 'closed' : 'clean';
       row('verify', !v ? fail(`the train changed code no member verified (${own.join(', ')}): no evidence/verify-<n>.md`) : verdictOf(t) !== want ? fail(`${c || v} says Verdict: ${verdictOf(t) || '(none)'}, not ${want}`) : standsAll(t) ? fail(`${c || v} ${standsAll(t)}`) : `ok (${c || v} covers ${own.join(', ')})`);
@@ -172,12 +191,12 @@ const standsAll = (t) => {
 // read and conform: the same rule for the readers' score and the design-conformance review
 const screenRow = (name) => {
   if (!['touched', 'shaped'].includes(T.screen)) return row(name, 'ok (none)');
-  const screen = screenOf(def), f = top(new RegExp(`^${name}-(\\d+)\\.md$`)).at(-1);
+  const f = top(new RegExp(`^${name}-(\\d+)\\.md$`)).at(-1);
   if (!f) return row(name, fail(`no evidence/${name}-<n>.md`));
   const t = read(join(T.ev, f)), cs = commitsOf(t);
   const screenRepos = T.repos.filter((w) => (namesBetween(w.path, w.base, 'HEAD') || []).some((x) => screen(`${w.name}/${x}`))).map((w) => w.name);
   const missing = screenRepos.filter((r) => !cs.some((c) => c.repo === r));
-  const stale = cs.flatMap((c) => { const w = W[c.repo], n = w && namesBetween(w.path, c.sha, 'HEAD'); return !n ? [`${c.repo}@${c.sha.slice(0, 12)} is not a commit here`] : n.filter((x) => screen(`${c.repo}/${x}`) && R.changeFiles(w).includes(x)).slice(0, 3).map((x) => `${c.repo}/${x} changed since`); });
+  const stale = staleOf(cs, (r) => W[r] && R.changeFiles(W[r]));
   if (T.train && stale.length && verdictOf(t) === 'pass' && cs.length && !missing.length) { deferred.push(`${name}: ${f} again on the changed states (${stale.join(', ')})`); return row(name, `ok (${f}; the changed states deferred to the train)`); }
   row(name, verdictOf(t) !== 'pass' ? fail(`${f} says Verdict: ${verdictOf(t) || '(none)'}`) : !cs.length ? fail(`${f} has no "Commit: <repo>@<sha>" line`) : missing.length ? fail(`${f} names no commit of ${missing.join(', ')}`) : stale.length ? fail(`${f}: ${stale.join(', ')}`) : `ok (${f})`);
 };
