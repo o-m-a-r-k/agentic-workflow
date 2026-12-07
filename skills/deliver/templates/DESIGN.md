@@ -24,6 +24,8 @@ What each write does when it fails halfway, and when the same event arrives twic
 
 ## Decisions
 
+Where the work holds shared resources for a time or cost that grows with its size, D1 is how it runs: what it holds, for how long as the size grows, who waits on it, each measured or estimated; the way it beats; the size at which it stops meeting the requirements. Otherwise `How the work runs: unchanged, <the mechanism, path:line>`.
+
 ### D1: <question>
 
 - Choice: <what>

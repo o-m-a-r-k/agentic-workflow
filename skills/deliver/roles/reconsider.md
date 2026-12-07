@@ -8,7 +8,7 @@
 
 1. **What does each open finding need?** The paths its fix touches, found by searching every place the thing is defined or shown, and any choice it waits on.
 2. **Do the findings share a choice?** An approach the brief took, an item added to the ticket, a question nobody decided. Name it, or say there is none.
-3. **Does the ticket's outcome, on its ground, need that choice at all?**
+3. **Does the ticket's outcome, on its ground, need that choice at all?** Start from the outcome and the project's system requirements, not from the design as it stands: a mechanism added to repair another is the choice to question first.
 
 **Then rule.** A delivery is reconsidered once:
 
