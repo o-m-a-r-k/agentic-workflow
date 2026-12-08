@@ -6,7 +6,9 @@
 // Reads STATE.md (Project, Ticket, Type, Risk lane, Screen, Hotfix, Started, Delivered, Accepted, Profile, Rejections,
 // Found on the way), BRIEF.md's Lane, DESIGN.md (Surface, Decisions, kept here after the folder is removed),
 // evidence/log.md, gate.json, lane.md, words.json, ready.md's History line (ready_fails), the challenge-, confirm-, verify-, read-, triage- and reconsider-<n>.md file names,
-// audit.md ("Findings: <n>"), missed.md ("- " lines; those naming discover are its misses) and the earlier records.
+// audit.md ("Findings: <n>"), missed.md ("- " lines; those naming discover are its misses), loop state (loop_signals
+// from loop.mjs), optional worker session token totals (tokens from tokens.mjs), and the earlier records.
+// Backward compatibility: older records lack loop_signals and tokens, or hold null for them when unused/unavailable.
 // idle_minutes: the minutes from Started to the last log line during which no role was working, a role working from its
 // start line to its return line (starts and returns paired per role, in order). minutes_to_delivery: from Started to the
 // first `return deliver: delivered` log line, else to a Delivered: value that holds a time, else with --print to now. Appends one line and prints a
@@ -15,6 +17,8 @@ import { existsSync, appendFileSync } from 'node:fs';
 import { join, resolve, basename } from 'node:path';
 import { homedir } from 'node:os';
 import { ticket, read, field, vals, laneRank } from './ticket.mjs';
+import { analyzeLoop } from './loop.mjs';
+import { tokensOf } from './tokens.mjs';
 
 const args = process.argv.slice(2);
 const dir = resolve(args[0] || '.');
@@ -53,6 +57,8 @@ const toDelivery = (() => {
 })();
 const gate = json('gate.json'), words = json('words.json')?.states || {};
 const floor = (read(join(T.ev, 'lane.md')).match(/^Floor: (\w+)/m) || [])[1] || null;
+const loop = analyzeLoop(T);
+const tok = tokensOf(dir);
 const line = {
   project,
   ticket: ticketId,
@@ -91,6 +97,19 @@ const line = {
   missed,
   discover_misses: missed && missed.filter((l) => /\bdiscover/i.test(l)).length,
   profile: profile && profile !== 'none' ? profile : null,
+  loop_signals: loop.has_rounds_file || loop.all_rounds.some((r) => r.open_count > 0) ? loop.total_signals : null,
+  tokens: tok ? {
+    status: tok.status,
+    available_workers: tok.available_workers,
+    unavailable_workers: tok.unavailable_workers,
+    input_tokens: tok.input_tokens,
+    uncached_input_tokens: tok.uncached_input_tokens,
+    cached_input_tokens: tok.cached_input_tokens,
+    output_tokens: tok.output_tokens,
+    total_tokens: tok.total_tokens,
+    cost_usd: tok.cost_usd,
+    by_tool: tok.by_tool,
+  } : null,
 };
 const text = JSON.stringify(line);
 if (records && !printOnly) appendFileSync(records, text + '\n');
@@ -98,4 +117,8 @@ console.log(text);
 const peers = earlier.filter((r) => r.project === project && r.lane === line.lane && r.ticket !== ticketId && typeof r.minutes_to_delivery === 'number').map((r) => r.minutes_to_delivery).sort((a, b) => a - b);
 const tallied = (o) => Object.entries(o).map(([k, n]) => `${n} ${k}`).join(', ') || 'none';
 console.log(`record: ${ticketId}, ${line.lane || 'no lane'}: ${toDelivery ?? '?'} min to delivery (${idle ?? '?'} with no worker running), ${line.agents} workers, ${line.reads} reads, ${line.confirms} confirming checks, ready failed ${line.ready_fails ?? 0}, rejections ${tallied(line.rejections)}, found ${tallied(line.found)}; ${peers.length ? `earlier ${line.lane} tickets here: median ${peers[Math.floor((peers.length - 1) / 2)]} min over ${peers.length}` : 'no earlier ticket of this lane to compare'}`);
+if (line.tokens) {
+  const t = line.tokens;
+  console.log(`record: tokens ${t.status} — ${t.total_tokens} total (${t.input_tokens} in, ${t.output_tokens} out; ${t.available_workers}/${t.available_workers + t.unavailable_workers} sessions)`);
+}
 console.log(printOnly ? 'record: printed only (--print)' : records ? `record: appended to ${records}` : 'record: printed only, since ~/.agents does not exist');

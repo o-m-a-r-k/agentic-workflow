@@ -25,6 +25,11 @@
 //   conform   the same, for the highest-numbered evidence/conform-<n>.md (the design-conformance review)
 //   approval  with "Undo: no" in BRIEF.md or at the top of a verify file: STATE.md's "Approval:" starts "given"
 //   questions with QUESTIONS.md: STATE.md's "Question sheet: <12 hex>" is the first 12 hex of its sha256
+//   loop      only when evidence/rounds.json or evidence/loop.json exists, any post-build confirm left open findings,
+//             or 2+ post-build confirm files exist in the current delivery: checks loop.mjs's analyzeLoop for an
+//             unanswered reconsider, a pause-for-person stop, a bypassed reconsider between rounds, unrecorded
+//             post-build confirms missing from evidence/rounds.json, or open findings remaining in the latest round.
+//             Inactive on clean single-confirm or non-loop tickets
 //   stack     only when every other row holds: the definition's optional `stack_down` command with {id} (the ticket
 //             folder's name), {ticket} (its path) and {worktree} (its first worktree) filled in, and the project folder to
 //             run it in, so the stack this ticket brought up comes down at its delivery point. The same row for a ticket
@@ -46,6 +51,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, rmSync } from 'node
 import { join, resolve, basename } from 'node:path';
 import { ticket, membersOf, trainList, real, ticketDir, git, definitionOf, proofRules, read, field, fields, sha, laneFacts, laneRank, gateCheck, behindOf, dueKind, specOf, namesBetween, screenOf, stackRow } from './ticket.mjs';
 import { stackBacked } from './checks.mjs';
+import { analyzeLoop } from './loop.mjs';
 
 const args = process.argv.slice(2);
 const dir = ticketDir(args[0], 'ready');
@@ -210,6 +216,35 @@ const qs = join(dir, 'QUESTIONS.md');
 if (!existsSync(qs)) row('questions', 'ok (none)');
 else { const want = sha(readFileSync(qs, 'utf8')), have = (field(T.state, 'Question sheet').match(/^[0-9a-f]{12}\b/) || [])[0]; row('questions', have === want ? 'ok' : fail(have ? `QUESTIONS.md changed since the person saw it (${have}, now ${want})` : `no "Question sheet: ${want}" in STATE.md`)); }
 
+// loop (conditional: only when loop tracking files exist, any round had open findings, or 2+ post-build confirms exist)
+{
+  const loop = analyzeLoop(T);
+  const loopActive = loop.has_rounds_file || loop.has_loop_file || loop.delivery_rounds.some((r) => r.open_count > 0) || loop.delivery_rounds.length >= 2;
+  if (loopActive) {
+    const reasons = loop.reasons.join('; ') || loop.signals.join(', ');
+    if (loop.action === 'pause-for-person') {
+      row('loop', fail(`loop paused for the person (${reasons}) — ask the person and record their answer with loop <ticket> ack --note "..."`));
+    } else if (loop.action === 'reconsider') {
+      row('loop', fail(`loop signal requires fresh reconsider (${reasons}) before continuing`));
+    } else if (loop.bypassed_reconsider) {
+      row('loop', fail(loop.bypassed_pause_rounds?.length
+        ? `a fix round ran after pause-for-person (round ${loop.bypassed_pause_rounds.join(', ')}) without recording the person's answer via loop ack`
+        : 'a fix round ran after open findings without a reconsider'));
+    } else if (loop.has_rounds_file && loop.unrecorded_confirms.length > 0) {
+      row('loop', fail(`unrecorded confirm file(s) missing from evidence/rounds.json: ${loop.unrecorded_confirms.join(', ')}`));
+    } else if ((loop.delivery_rounds.at(-1)?.open_count ?? 0) > 0) {
+      const latest = loop.delivery_rounds.at(-1);
+      if (loop.superseded_by_verify && rows.find((r) => r.name === 'verify')?.ok) {
+        row('loop', `ok (${loop.delivery_rounds.length} round(s), ${loop.reconsiders.length} reconsider(s); ${loop.ruling} superseded by ${loop.superseded_by_verify})`);
+      } else {
+        row('loop', fail(`latest confirming round still has ${latest.open_count} open finding(s) — close findings before delivery`));
+      }
+    } else {
+      row('loop', `ok (${loop.delivery_rounds.length} round(s), ${loop.reconsiders.length} reconsider(s))`);
+    }
+  }
+}
+
 // The stack this ticket brought up comes down at its delivery point, ready for train included; the definition's optional
 // `stack_down` says how. A row only, and only when every other row holds: it never decides the pass or the exit code.
 const afterReads = T.checks.some((c) => dueKind(c) === 'after' && stackBacked(c));
@@ -229,7 +264,42 @@ const out = [
 ].join('\n');
 mkdirSync(T.ev, { recursive: true });
 writeFileSync(join(T.ev, 'ready.md'), out + '\n');
-if (failed.length && T.train) rmSync(join(T.ev, 'ready.json'), { force: true });
-if (!failed.length) writeFileSync(join(T.ev, 'ready.json'), JSON.stringify({ repos: Object.fromEntries(T.repos.map((w) => [w.name, { tree: w.tree, base: w.base }])), ...(T.train ? { train: true, heads: Object.fromEntries(T.repos.map((w) => [w.name, w.head])), deferred } : {}) }, null, 2) + '\n');
+{
+  const readyJsonPath = join(T.ev, 'ready.json');
+  let prev = null;
+  try { prev = JSON.parse(read(readyJsonPath)); } catch {}
+  const prevDeliveries = { ...(prev?.deliveries && typeof prev.deliveries === 'object' ? prev.deliveries : {}) };
+  if (prev?.repos) {
+    const prevNum = String(prev.delivery ?? 1);
+    if (!prevDeliveries[prevNum]) {
+      prevDeliveries[prevNum] = { repos: prev.repos, ...(prev.heads ? { heads: prev.heads } : {}) };
+    }
+  }
+  if (failed.length && T.train) {
+    const earlierOnly = Object.fromEntries(
+      Object.entries(prevDeliveries).filter(([d]) => Number.isFinite(Number(d)) && Number(d) > 0 && Number(d) <= T.deliveries.length)
+    );
+    if (Object.keys(earlierOnly).length > 0) {
+      writeFileSync(readyJsonPath, JSON.stringify({ deliveries: earlierOnly }, null, 2) + '\n');
+    } else {
+      rmSync(readyJsonPath, { force: true });
+    }
+  }
+  if (!failed.length) {
+    const deliveryNum = T.deliveries.length + 1;
+    const currentRepos = Object.fromEntries(T.repos.map((w) => [w.name, { tree: w.tree, base: w.base }]));
+    const currentHeads = Object.fromEntries(T.repos.map((w) => [w.name, w.head]));
+    const deliveries = {
+      ...prevDeliveries,
+      [deliveryNum]: { repos: currentRepos, heads: currentHeads },
+    };
+    writeFileSync(readyJsonPath, JSON.stringify({
+      delivery: deliveryNum,
+      repos: currentRepos,
+      ...(T.train ? { train: true, heads: currentHeads, deferred } : {}),
+      deliveries,
+    }, null, 2) + '\n');
+  }
+}
 console.log(out);
 process.exit(failed.length ? 1 : 0);
