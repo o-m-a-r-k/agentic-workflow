@@ -188,7 +188,7 @@ const standsAll = (t) => {
   else {
     const bad = need.flatMap((c) => {
       const x = (cj.results || []).find((y) => y.id === c.key), cc = { ...c }; delete cc.key;
-      return !x ? [`${c.key} never ran`] : !x.ok || x.deferred ? [`${c.key} ${x.deferred ? 'was deferred' : 'failed'}`] : x.spec !== specOf(cc, def) ? [`${c.key} changed since it ran`] : !T.repos.every((w) => (/^cmd:/.test(c.verify) && w.name === (c.in || T.repos[0]?.name) ? R.ranStands : R.stands)(w, x.heads?.[w.name])) ? [`${c.key} ran on commits that no longer stand`] : [];
+      return !x ? [`${c.key} never ran`] : !x.ok || x.deferred ? [`${c.key} ${x.deferred ? 'was deferred' : x.running ? 'did not finish' : 'failed'}`] : x.spec !== specOf(cc, def) ? [`${c.key} changed since it ran`] : !T.repos.every((w) => (/^cmd:/.test(c.verify) && w.name === (c.in || T.repos[0]?.name) ? R.ranStands : R.stands)(w, x.heads?.[w.name])) ? [`${c.key} ran on commits that no longer stand`] : [];
     });
     row('checks', bad.length ? fail(bad.join(', ')) : `ok (${need.length} due${later.length ? `, ${later.length} heavy deferred to the train` : ''})`);
   }

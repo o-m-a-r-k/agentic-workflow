@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.1
+
+From a critical-lane ticket whose `CHECKS.json` split 11 API E2E suites across 11 separate cold-stack commands (paying 11× container boot/teardown overhead on every `checks` pass), and where an interrupted `checks` run discarded every completed pass because `checks.json` was deleted on start and written only at the end.
+
+- **Design guidance for grouped/reused-stack checks (`skills/deliver/roles/design.md`).** Clarifies that multiple Surface lines may share one check entry (`"surface": ["S1", "S2"]`), that suites running under a command that boots its own stack or containers should be grouped into one check (or run against a reused live stack where the project definition offers one), and that `expect` must prove every grouped suite ran and passed rather than matching a single generic pass line.
+- **Incremental `checks.json` persistence (`skills/deliver/scripts/checks.mjs`, `ready.mjs`).** Matches `gate.mjs`: each check saves `checks.json` when it starts (`done: false`, `ok: false`, entry `running: true`) and when it ends, so a stopped or killed run preserves completed passes for the next run on the same commits while never letting an in-flight check stand. `ready` reports an interrupted check as `<id> did not finish`. `ranStands` stays strict on repository test edits.
+
 ## 0.21.0
 
 From real delivery records (`records.jsonl`): tickets hit 26 and 66 confirming rounds without stopping because rule 3 lived only in orchestrator memory, `reconsider` ran at most once, and per-round diff growth was never measured. At the same time, delivery numbers had no harness-agnostic way to include exact worker token totals, and `defaults.yaml` covered only Claude Code and Codex.

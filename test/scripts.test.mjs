@@ -514,7 +514,7 @@ test('every script that writes refuses a folder with no STATE.md and writes noth
   } finally { rmSync(away, { recursive: true, force: true }); f.done(); }
 });
 
-test('checks --stop ends its own ticket\'s run and the command it started; a stopped run writes nothing and a ticket has one run', async () => {
+test('checks --stop ends its own ticket\'s run and the command it started; a stopped run leaves no pass and a ticket has one run', async () => {
   const f = ticket();
   const other = ticket();
   const SLOW = "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst c = spawn('sleep', ['120'], { stdio: 'inherit' });\nwriteFileSync(process.env.CHECK_TICKET + '/sleep.pid', String(c.pid));\nc.on('close', () => process.exit(0));\n";
@@ -532,7 +532,9 @@ test('checks --stop ends its own ticket\'s run and the command it started; a sto
   assert.equal(await pc, 143);
   assert.equal(alive(sleep), false);
   assert.equal(existsSync(f.ev('checks.run')), false);
-  assert.equal(existsSync(f.ev('checks.json')), false);
+  const cj = JSON.parse(readFileSync(f.ev('checks.json'), 'utf8'));
+  assert.deepEqual([cj.done, cj.ok, cj.results[0].ok, cj.results[0].running], [false, false, false, true], 'a stopped check is recorded as unfinished, never passing');
+  assert.match(f.R().stdout, /^\| checks \| fail: C1 did not finish \|$/m);
   assert.ok(alive(otherSleep), 'the other ticket keeps running');
   assert.match(run('checks', f.t, '--stop').stdout, /no run in progress/);
   run('checks', other.t, '--stop');
@@ -544,24 +546,25 @@ test('checks --stop ends its own ticket\'s run and the command it started; a sto
   f.done(); other.done();
 }, { timeout: 60000 });
 
-test('checks: an unfinished run leaves no result; --stop refuses a wrong folder and ends what a killed run left', async () => {
+test('checks: an unfinished run keeps completed passes while marking the in-flight check unfinished; --stop refuses a wrong folder and ends what a killed run left', async () => {
   const f = ticket();
-  const SLOW = "import { spawn } from 'node:child_process';\nimport { writeFileSync } from 'node:fs';\nconst c = spawn('sleep', ['120'], { stdio: 'inherit' });\nwriteFileSync(process.env.CHECK_TICKET + '/sleep.pid', String(c.pid));\nc.on('close', () => process.exit(0));\n";
+  const SLOW = "import { spawn } from 'node:child_process';\nimport { existsSync, writeFileSync } from 'node:fs';\nif (!existsSync(process.env.CHECK_TICKET + '/sleep-c2')) { console.log('c2 ok'); process.exit(0); }\nconst c = spawn('sleep', ['120'], { stdio: 'inherit' });\nwriteFileSync(process.env.CHECK_TICKET + '/sleep.pid', String(c.pid));\nc.on('close', () => process.exit(0));\n";
   write(join(f.cat.path, 'test/renew.mjs'), SLOW);
-  write(join(f.cat.path, 'test/none.mjs'), "console.log('none done');\n");
+  write(join(f.cat.path, 'test/none.mjs'), "import { appendFileSync } from 'node:fs';\nappendFileSync(process.env.CHECK_TICKET + '/c1.ran', 'x');\nconsole.log('none done');\n");
   commit(f.cat.path, 'commands');
   const base = { surface: [], due: 'before delivery' };
   const quick = { ...base, id: 'C1', verify: 'cmd: node test/none.mjs', expect: 'none done' };
-  f.checks([quick]);
-  assert.equal(f.C().status, 0);
+  const slow = { ...base, id: 'C2', verify: 'cmd: node test/renew.mjs', expect: 'c2 ok' };
+  const c1Runs = () => (existsSync(join(f.t, 'c1.ran')) ? readFileSync(join(f.t, 'c1.ran'), 'utf8').length : 0);
   assert.equal(run('checks', join(f.t, 'nope'), '--stop').status, 2);
-  rmSync(join(f.t, 'sleep.pid'), { force: true });
-  f.checks([quick, { ...base, id: 'C2', verify: 'cmd: node test/renew.mjs', expect: 'never' }]);
+  write(join(f.t, 'sleep-c2'), '');
+  f.checks([quick, slow]);
   const pidOf = async () => { for (let i = 0; i < 100 && !existsSync(join(f.t, 'sleep.pid')); i++) await new Promise((d) => setTimeout(d, 100)); return +readFileSync(join(f.t, 'sleep.pid'), 'utf8'); };
   const p = spawn(process.execPath, [join(scripts, 'checks.mjs'), f.t, '--definition', f.def], { env, stdio: 'ignore' });
   const closed = new Promise((d) => p.on('close', d));
   const sleep = await pidOf();
-  assert.equal(existsSync(f.ev('checks.json')), false, 'replacing logs voids the last result');
+  const mid = JSON.parse(readFileSync(f.ev('checks.json'), 'utf8'));
+  assert.deepEqual([mid.done, mid.ok, mid.results.map((r) => [r.id, r.ok, !!r.running])], [false, false, [['C1', true, false], ['C2', false, true]]], 'completed passes persist while the in-flight check is marked unfinished');
   p.kill('SIGKILL');
   await closed;
   const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -570,6 +573,17 @@ test('checks: an unfinished run leaves no result; --stop refuses a wrong folder 
   for (let i = 0; i < 50 && alive(sleep); i++) await new Promise((d) => setTimeout(d, 100));
   assert.equal(alive(sleep), false);
   assert.equal(existsSync(f.ev('checks.run')), false);
+  assert.match(f.R().stdout, /^\| checks \| fail: C2 did not finish \|$/m, 'ready refuses an interrupted check');
+  assert.equal(c1Runs(), 1);
+  // Resuming on the same commit keeps C1 from the interrupted run and runs only C2.
+  rmSync(join(f.t, 'sleep-c2'));
+  const resumed = f.C();
+  assert.equal(resumed.status, 0, resumed.stdout);
+  assert.match(resumed.stdout, /C1: pass \(stands from [0-9a-f]{12}\)/);
+  assert.match(resumed.stdout, /C2: pass$/m);
+  assert.equal(c1Runs(), 1, 'C1 was preserved across the interrupted run and did not rerun');
+  const fin = JSON.parse(readFileSync(f.ev('checks.json'), 'utf8'));
+  assert.deepEqual([fin.done, fin.ok], [true, true]);
   f.done();
 }, { timeout: 60000 });
 

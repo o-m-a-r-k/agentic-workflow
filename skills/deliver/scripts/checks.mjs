@@ -23,11 +23,11 @@
 // due, and with --after their checks due after a step, as "<member>:<id>", on the train's worktrees: {worktree} is the train's, {ticket} the member's folder, and a
 // walk's file is the train's evidence/walk-<member>-<id>.md. A member whose head the train does not hold yet is listed
 // as "not merged yet" and its checks are left for a run after its merge.
-// One run per ticket (evidence/checks.run, see runner.mjs); --stop ends it. A stopped run writes no results, and a run
-// that doesn't finish leaves none.
+// One run per ticket (evidence/checks.run, see runner.mjs); --stop ends it. Results are saved after each check so an
+// interrupted run keeps completed passes while marking the in-flight check as unfinished (done: false, ok: false).
 // Writes evidence/checks.json and evidence/checks/<id>.log, whose first line names the check, its spec and trees.
 // Exit 0 when every due check passes, and at least one is due.
-import { existsSync, writeFileSync, mkdirSync, rmSync, realpathSync } from 'node:fs';
+import { existsSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ticket, membersOf, ticketDir, definitionOf, proofRules, read, field, matches, trivial, spawnArgs, split, allowed, due, dueKind, specOf, normPath } from './ticket.mjs';
@@ -65,15 +65,25 @@ async function main() {
   R0.hold();
   mkdirSync(join(T.ev, 'checks'), { recursive: true });
 
-  // The last whole result stops standing the moment a run starts replacing its logs; a run that doesn't finish leaves none.
-  let logsTouched = false;
-  const voidLast = () => { if (!logsTouched) rmSync(join(T.ev, 'checks.json'), { force: true }); logsTouched = true; };
-  const writeLog = (c, spec, text, id = c.id) => { voidLast(); writeFileSync(join(T.ev, 'checks', `${id.replace(':', '-')}.log`), `check ${id} spec ${spec} trees ${JSON.stringify(trees)}\n${text}`); };
+  // Each check saves checks.json as it starts (marking it unfinished) and ends, so a stopped or killed run keeps
+  // completed passes while never leaving a running check or an overwritten log as passing.
+  const writeLog = (c, spec, text, id = c.id) => { writeFileSync(join(T.ev, 'checks', `${id.replace(':', '-')}.log`), `check ${id} spec ${spec} trees ${JSON.stringify(trees)}\n${text}`); };
 
   const results = [];
   const label = (c, id = c.id) => `${id}${(c.surface || []).length ? ` [${c.surface.join(', ')}]` : ''}`;
   const members = membersOf(T), waiting = members.filter((m) => !m.merged).map((m) => m.id);
   const items = [...T.checks.map((c) => ({ c, id: c.id, home: dir })), ...members.filter((m) => m.merged).flatMap((m) => m.M.checks.filter((c) => (c.heavy || dueKind(c) === 'after') && due(c, after)).map((c) => ({ c, id: `${m.id}:${c.id}`, home: m.dir })))];
+  const byId = new Map(items.map((x) => [x.id, x.c]));
+  // The line ends with [stack] when the check needs a live stack; everything before it reads as it always has.
+  const formatLine = (r) => {
+    const base = r.line ?? `${label(byId.get(r.id), r.id)}: ${r.running ? 'running' : r.ok ? 'pass' : `fail: ${r.reason}`}`;
+    return r.stackBacked ? `${base} [stack]` : base;
+  };
+  const save = (done) => {
+    const ok = done && results.length > 0 && results.every((r) => r.ok);
+    writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, done, ok, ...(waiting.length ? { notMerged: waiting } : {}), trees, heads, definition: def.files, results: results.map((r) => ({ id: r.id, ok: !!r.ok, stackBacked: r.stackBacked, ...(r.running ? { running: true } : {}), ...(r.deferred ? { deferred: r.deferred } : {}), line: formatLine(r), log: r.log, spec: r.spec, heads: r.heads })) }, null, 2) + '\n');
+    return ok;
+  };
   const order = [...items.filter((x) => !dueKind(x.c)), ...items.filter((x) => due(x.c, after) && !x.c.heavy), ...items.filter((x) => due(x.c, after) && x.c.heavy)];
   for (const { c, id, home } of order) {
     const repo = c.in || Object.keys(W)[0], w = W[repo], spec = specOf(c, def);
@@ -111,28 +121,26 @@ async function main() {
     if (proof) {
       writeLog(c, spec, `adopted: the proof line of ${proof.time} ran these words at ${proof.head}\n${proof.log}\n`, id);
       Object.assign(r, { ok: true, log: `evidence/checks/${id.replace(':', '-')}.log`, line: `${label(c, id)}: pass (adopted from proof, ${proof.time})` });
+      save(false);
       continue;
     }
     const cwd = own.length ? def.dir : w.path, s = spawnArgs(sub);
     if (s.error) { no(s.error); continue; }
-    voidLast();
+    Object.assign(r, { ok: false, running: true });
+    save(false);
     const run = await R0.exec(s.argv[0], s.argv.slice(1), { cwd, env: { ...process.env, ...s.env, CHECK_WORKTREE: w.path, CHECK_TICKET: home }, windowsVerbatimArguments: !!s.verbatim });
     const out = `${run.stdout || ''}${run.stderr || ''}${run.error ? run.error.message : ''}`;
     const empty = nothingRan.find((p) => matches(out, p));
     writeLog(c, spec, `$ ${sub.join(' ')}\n(in ${cwd})\n${out}\nexit ${run.status ?? run.signal}\n`, id);
+    delete r.running;
     Object.assign(r, { ok: !run.error && run.status === 0 && holds(out), log: `evidence/checks/${id.replace(':', '-')}.log` });
     if (!r.ok) r.reason = run.error ? `did not run: ${run.error.message}` : run.status !== 0 ? `exit ${run.status ?? run.signal}` : empty ? `ran nothing ("${empty}")` : `output does not hold expect "${c.expect}"`;
+    save(false);
   }
 
-  const ok = results.length > 0 && results.every((r) => r.ok);
-  // The line ends with [stack] when the check needs a live stack; everything before it reads as it always has.
-  for (const r of results) {
-    r.line ??= `${label(items.find((x) => x.id === r.id).c, r.id)}: ${r.ok ? 'pass' : `fail: ${r.reason}`}`;
-    if (r.stackBacked) r.line += ' [stack]';
-  }
-  writeFileSync(join(T.ev, 'checks.json'), JSON.stringify({ after, ok, ...(waiting.length ? { notMerged: waiting } : {}), trees, heads, definition: def.files, results: results.map(({ id, ok, stackBacked: sb, deferred, line, log, spec, heads: h }) => ({ id, ok, stackBacked: sb, ...(deferred ? { deferred } : {}), line, log, spec, heads: h })) }, null, 2) + '\n');
+  const ok = save(true);
   console.log(`checks: ${ok ? 'pass' : 'fail'} (${results.filter((r) => r.ok).length}/${results.length} due${after ? ', after steps included' : ''}; definition ${def.files.join(', ')})`);
-  for (const r of results) console.log(`- ${r.line}`);
+  for (const r of results) console.log(`- ${formatLine(r)}`);
   if (!results.length) console.log('- no check is due');
   for (const id of waiting) console.log(`- ${id}: not merged yet, its checks not run`);
   if (!allow.length && T.checks.some((c) => due(c, after) && /^cmd:/.test(c.verify))) console.log('- no checks_allow in the project definition');
