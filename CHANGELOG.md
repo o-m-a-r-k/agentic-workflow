@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.21.2
+
+From a three-ticket critical-lane delivery where one ticket wrapped `CHECKS.json` in `{ "checks": [...] }` (undetected until Verify, costing a 15-minute fix round) and duplicated repo-wide `gate` commands inside `CHECKS.json`, another fanned out `yarn test:related` across 780 unit suites inside `CHECKS.json`, and a third passed a read with an out-of-scope `"only from a sentence"` answer on a shared component without logging it for triage.
+
+- **Static validation for `CHECKS.json` (`checks --validate`).** Validates top-level array JSON, unique IDs, `due`, worktree `in`, `cmd:`/`walk:` syntax, `checks_allow` prefix, oracle existence, non-trivial `expect`, and critical-lane `"before delivery"` coverage without running any command or writing `checks.json`. `roles/design.md` and `SKILL.md` run it right after Design.
+- **No `gate` duplication in `CHECKS.json` (`skills/deliver/roles/design.md`).** Clarifies that `CHECKS.json` covers Surface facts via oracles, targeted test paths, grouped E2E suites, or walks rather than repeating repo-wide `gate` floor commands (`lint`, `typecheck`, `test:source-scans`, or broad `test:related`).
+- **Triage out-of-scope sentence-only read answers (`skills/deliver/roles/read-score.md`).** Requires recording a `"only from a sentence"` finding on an untouched shared component under `## Found on the way` for triage instead of silently dropping it.
+
 ## 0.21.1
 
 From a critical-lane ticket whose `CHECKS.json` split 11 API E2E suites across 11 separate cold-stack commands (paying 11× container boot/teardown overhead on every `checks` pass), and where an interrupted `checks` run discarded every completed pass because `checks.json` was deleted on start and written only at the end.

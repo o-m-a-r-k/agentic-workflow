@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // checks: runs the ticket's runnable checks that are due and compares each output with its expect.
 // Usage: node checks.mjs <ticket-folder> [--after] --definition <project definition> [--definition <its .local.md>]
+//        node checks.mjs <ticket-folder> --validate --definition <project definition> [--definition <its .local.md>]
 //        node checks.mjs <ticket-folder> --stop
 // A check in CHECKS.json is due "before delivery", or "after <step>"; --after runs both kinds. A check whose due is
 // neither fails. Heavy checks run last, one at a time like every other.
@@ -50,13 +51,56 @@ async function main() {
   const R0 = runner(dir, 'checks.run', 'checks');
   if (args.includes('--stop')) R0.stop();
   const after = args.includes('--after');
+  const validate = args.includes('--validate');
   const def = definitionOf(args);
   const allow = def.list('checks_allow') || [], nothingRan = def.list('nothing_ran') || [];
 
   const T = ticket(dir);
-  if (T.checksError) { console.error(`checks: CHECKS.json: ${T.checksError}`); process.exit(1); }
-  const R = proofRules(T, def);
+  if (T.checksError) { console.error(`checks${validate ? ' --validate' : ''}: CHECKS.json: ${T.checksError}`); process.exit(1); }
   const W = Object.fromEntries(T.repos.map((w) => [w.name, w]));
+
+  if (validate) {
+    const errors = [];
+    const seen = new Set();
+    if (!T.checks.length) errors.push('CHECKS.json has no checks');
+    if (T.lane === 'critical' && T.checks.length && !T.checks.some((c) => dueKind(c) === 'before')) {
+      errors.push('the critical lane needs at least one check due "before delivery"');
+    }
+    for (const [i, c] of T.checks.entries()) {
+      const id = String(c?.id ?? '').trim() || `#${i + 1}`;
+      if (!String(c?.id ?? '').trim()) errors.push(`${id}: missing id`);
+      else if (seen.has(id)) errors.push(`${id}: duplicate id`);
+      else seen.add(id);
+      if (!dueKind(c)) errors.push(`${id}: due "${c?.due ?? ''}" is neither "before delivery" nor "after <step>"`);
+      const repo = c?.in || Object.keys(W)[0];
+      if (!repo || !W[repo]) errors.push(`${id}: no worktree "${repo || ''}" in STATE.md`);
+      const v = String(c?.verify ?? '').trim();
+      if (/^cmd:/.test(v)) {
+        const argv = split(v.slice(4).trim());
+        const entry = allowed(argv, allow);
+        if (!argv?.length) errors.push(`${id}: not a plain command: no shell operators, pipes or variables`);
+        else if (!entry) errors.push(`${id}: "${argv.slice(0, 2).join(' ')}" does not start with an entry of checks_allow`);
+        else {
+          const own = entry.split(/\s+/).filter((x) => /^(\.{1,2})?\//.test(x));
+          const changedHere = (x) => T.oraclesChanged.includes(normPath(x)) && W[normPath(x).split('/')[0]];
+          const where = (x) => (changedHere(x) ? join(W[normPath(x).split('/')[0]].path, normPath(x).split('/').slice(1).join('/')) : resolve(def.dir, x));
+          if (own.some((x) => !existsSync(where(x)))) {
+            errors.push(`${id}: ${own.join(' ')} is not in ${own.some(changedHere) ? 'the worktree' : `the definition's folder ${def.dir}`}`);
+          }
+        }
+        if (trivial(c?.expect)) errors.push(`${id}: expect is empty or matches anything, so the check can't fail`);
+      } else if (/^walk:/.test(v)) {
+        if (!String(c?.expect ?? '').trim()) errors.push(`${id}: walk check has empty expect`);
+      } else {
+        errors.push(`${id}: verify must start with "cmd:" or "walk:"`);
+      }
+    }
+    console.log(`checks --validate: ${errors.length ? 'fail' : 'pass'} (${T.checks.length} check${T.checks.length === 1 ? '' : 's'}${errors.length ? `, ${errors.length} problem${errors.length === 1 ? '' : 's'}` : ''}; definition ${def.files.join(', ')})`);
+    for (const e of errors) console.log(`- ${e}`);
+    process.exit(errors.length ? 1 : 0);
+  }
+
+  const R = proofRules(T, def);
   const heads = Object.fromEntries(T.repos.map((w) => [w.name, w.head])), trees = Object.fromEntries(T.repos.map((w) => [w.name, w.tree]));
   // A command's pass stands while its own repository's tests stand too; another repository's tests it never ran.
   const allStand = (hs = {}, repo) => T.repos.every((w) => (w.name === repo ? R.ranStands : R.stands)(w, hs[w.name]));

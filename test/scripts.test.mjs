@@ -1311,3 +1311,48 @@ test('ready: the stack row appears only at a delivery point, names the ticket an
   assert.equal(all.text, 'x --id WAK-934 --ticket /w/.work/WAK-934 --worktree /w/.work/WAK-934/api (run in /w)');
   assert.equal(stackRow({ ...base, repos: [] }).text.endsWith('--down WAK-934 (run in /w)'), true, 'no worktree is empty, never a crash');
 });
+
+test('checks --validate catches schema, allow-list, worktree, expect, and critical-lane errors without running commands or writing checks.json', () => {
+  const f = ticket();
+  f.state('', 'critical');
+  // Wrapped object instead of top-level array (the exact WAK-1000 failure)
+  write(join(f.t, 'CHECKS.json'), JSON.stringify({ checks: goodChecks }));
+  let r = f.C('--validate');
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /checks --validate: CHECKS\.json: is not a list/);
+  assert.equal(existsSync(f.ev('checks.json')), false, '--validate writes nothing');
+
+  // Multiple entry-level problems reported in one pass
+  f.checks([
+    { id: 'C1', verify: 'cmd: node -e 1', in: 'catalog', expect: 'ok', due: 'before delivery' },
+    { id: 'C1', verify: 'cmd: node test/renew.mjs; echo x', in: 'missing', expect: '/./', due: 'soon' },
+    { id: 'C3', verify: 'walk: step', in: 'catalog', expect: '', due: 'after deploy' },
+    { id: 'C4', verify: 'nope', in: 'catalog', expect: 'x', due: 'before delivery' },
+  ]);
+  r = f.C('--validate');
+  assert.equal(r.status, 1);
+  for (const want of [
+    /C1: "node -e" does not start with an entry of checks_allow/,
+    /C1: duplicate id/,
+    /C1: due "soon" is neither/,
+    /C1: no worktree "missing" in STATE\.md/,
+    /C1: not a plain command/,
+    /C1: expect is empty or matches anything/,
+    /C3: walk check has empty expect/,
+    /C4: verify must start with "cmd:" or "walk:"/,
+  ]) assert.match(r.stdout, want);
+
+  // Critical lane with only an after-step check fails
+  f.checks([{ ...goodChecks[0], due: 'after deploy' }]);
+  r = f.C('--validate');
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /the critical lane needs at least one check due "before delivery"/);
+
+  // Clean CHECKS.json passes with exit 0 and still writes nothing
+  f.checks([goodChecks[0], walkCheck]);
+  r = f.C('--validate');
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^checks --validate: pass \(2 checks;/);
+  assert.equal(existsSync(f.ev('checks.json')), false);
+  f.done();
+});
